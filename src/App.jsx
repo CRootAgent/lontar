@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { MotionConfig } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Globals as SpringGlobals } from '@react-spring/web';
 import WorkspaceHeader from './components/WorkspaceHeader';
 import SessionSidebar from './components/SessionSidebar';
@@ -569,114 +569,108 @@ export default function App() {
   const canCompactActive =
     (activeSession?.messages || []).filter((m) => !m.isError).length > 4;
 
-  if (showFirstRunSetup) {
-    return (
-      <MotionConfig reducedMotion="user">
-        <SetupOnboarding
-          config={config}
-          onSelectLanguage={handleSelectLanguage}
-          onSaveImportedConfig={(nextCfg) => persistWebConfig(nextCfg)}
-          onOpenManualApiConfig={() => setConfigModal({ open: true, tab: 'providers' })}
-          onSkipSetup={() => setSetupDismissed(true)}
-          onNotify={(msg, kind) => crootToast(msg, kind)}
-        />
-        <Suspense fallback={null}>
-          <ConfigModal
-            open={configModal.open}
-            initialTab={configModal.tab}
-            config={config}
-            onClose={() => setConfigModal((prev) => ({ ...prev, open: false }))}
-            onSaveConfig={(nextCfg, shouldClose) => {
-              persistWebConfig(nextCfg);
-              if (shouldClose) setConfigModal((prev) => ({ ...prev, open: false }));
-            }}
-            onClearAllKeys={() => {
-              const empty = createEmptyWebConfig();
-              empty.language = lang;
-              empty.auto_failover = config.auto_failover !== false;
-              setConfig(empty);
-              crootSetLocal(CONFIG_V2_KEY, empty);
-              crootSetLocal(CONFIG_LEGACY_KEY, null);
-              crootToast('Seluruh API key lokal browser dibersihkan.', 'success');
-            }}
-            onNotify={(msg, kind) => crootToast(msg, kind)}
-          />
-        </Suspense>
-      </MotionConfig>
-    );
-  }
-
   return (
     <MotionConfig reducedMotion="user">
-      <a href="#input-prompt" className="skip-link">
-        {tr(lang, 'skipToChat')}
-      </a>
+      <AnimatePresence mode="wait">
+        {showFirstRunSetup ? (
+          <motion.div
+            key="setup-stage"
+            className="stage-shell"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <SetupOnboarding
+              config={config}
+              onSelectLanguage={handleSelectLanguage}
+              onSaveImportedConfig={(nextCfg) => persistWebConfig(nextCfg)}
+              onOpenManualApiConfig={() => setConfigModal({ open: true, tab: 'providers' })}
+              onSkipSetup={() => setSetupDismissed(true)}
+              onNotify={(msg, kind) => crootToast(msg, kind)}
+            />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="workspace-stage"
+            className="stage-shell workspace-stage"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <a href="#input-prompt" className="skip-link">
+              {tr(lang, 'skipToChat')}
+            </a>
 
-      <WorkspaceHeader
-        config={config}
-        sidebarOpen={sidebarOpen}
-        isBusy={isBusy}
-        canCompact={canCompactActive}
-        onToggleSidebar={() => setSidebarOpen((v) => !v)}
-        onSelectMode={handleSelectMode}
-        onCompactSession={handleCompactSession}
-        onOpenConfig={() => setConfigModal({ open: true, tab: 'sync' })}
-      />
+            <WorkspaceHeader
+              config={config}
+              sidebarOpen={sidebarOpen}
+              isBusy={isBusy}
+              canCompact={canCompactActive}
+              onToggleSidebar={() => setSidebarOpen((v) => !v)}
+              onSelectMode={handleSelectMode}
+              onCompactSession={handleCompactSession}
+              onOpenConfig={() => setConfigModal({ open: true, tab: 'sync' })}
+            />
 
-      <div className="app-layout">
-        <SessionSidebar
-          config={config}
-          activeModelId={activeModelId}
-          sessions={sessionState.sessions}
-          activeSessionId={activeSession.id}
-          defaultProvider={activeProvider}
-          statusLabel={statusBadgeText}
-          corsSupported={corsStatus.supported}
-          autoFailover={config.auto_failover !== false}
-          language={lang}
-          sidebarOpen={sidebarOpen}
-          onSelectSession={(id) => {
-            setSessionState((prev) => ({ ...prev, activeId: id }));
-            if (typeof window !== 'undefined' && window.innerWidth <= 820) {
-              setSidebarOpen(false);
-            }
-          }}
-          onNewSession={handleNewSession}
-          onRenameSession={handleRenameSession}
-          onDeleteSession={handleDeleteSession}
-          onExportSession={handleExportSessionMd}
-          onSelectProviderModel={handleSelectProviderModel}
-          onSelectLanguage={handleSelectLanguage}
-          onOpenConfig={(tab) => setConfigModal({ open: true, tab: tab || 'sync' })}
-          onOpenLegal={(tab) => {
-            setLegalModal({ open: true, tab: tab || 'privacy' });
-            if (typeof window !== 'undefined' && window.innerWidth <= 820) {
-              setSidebarOpen(false);
-            }
-          }}
-          onCloseSidebar={() => setSidebarOpen(false)}
-        />
+            <div className="app-layout">
+              <SessionSidebar
+                config={config}
+                activeModelId={activeModelId}
+                sessions={sessionState.sessions}
+                activeSessionId={activeSession.id}
+                defaultProvider={activeProvider}
+                statusLabel={statusBadgeText}
+                corsSupported={corsStatus.supported}
+                autoFailover={config.auto_failover !== false}
+                language={lang}
+                sidebarOpen={sidebarOpen}
+                onSelectSession={(id) => {
+                  setSessionState((prev) => ({ ...prev, activeId: id }));
+                  if (typeof window !== 'undefined' && window.innerWidth <= 820) {
+                    setSidebarOpen(false);
+                  }
+                }}
+                onNewSession={handleNewSession}
+                onRenameSession={handleRenameSession}
+                onDeleteSession={handleDeleteSession}
+                onExportSession={handleExportSessionMd}
+                onSelectProviderModel={handleSelectProviderModel}
+                onSelectLanguage={handleSelectLanguage}
+                onOpenConfig={(tab) => setConfigModal({ open: true, tab: tab || 'sync' })}
+                onOpenLegal={(tab) => {
+                  setLegalModal({ open: true, tab: tab || 'privacy' });
+                  if (typeof window !== 'undefined' && window.innerWidth <= 820) {
+                    setSidebarOpen(false);
+                  }
+                }}
+                onCloseSidebar={() => setSidebarOpen(false)}
+              />
 
-        <ChatStage
-          activeSession={activeSession}
-          activeProvider={activeProvider}
-          activeModelId={activeModelId}
-          corsNotice={!corsStatus.supported ? corsStatus.reason : ''}
-          promptText={promptText}
-          attachments={attachments}
-          isBusy={isBusy}
-          streamingDraft={streamingDraft}
-          busyStatus={busyStatus}
-          elapsedSeconds={elapsedSeconds}
-          language={lang}
-          onPromptChange={setPromptText}
-          onAttachFiles={handleAttachFiles}
-          onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((a) => a.id !== id))}
-          onSubmitPrompt={handleSubmitPrompt}
-          onStopGeneration={handleStopGeneration}
-          onOpenSyncModal={(tab) => setConfigModal({ open: true, tab: tab || 'sync' })}
-        />
-      </div>
+              <ChatStage
+                activeSession={activeSession}
+                activeProvider={activeProvider}
+                activeModelId={activeModelId}
+                corsNotice={!corsStatus.supported ? corsStatus.reason : ''}
+                promptText={promptText}
+                attachments={attachments}
+                isBusy={isBusy}
+                streamingDraft={streamingDraft}
+                busyStatus={busyStatus}
+                elapsedSeconds={elapsedSeconds}
+                language={lang}
+                onPromptChange={setPromptText}
+                onAttachFiles={handleAttachFiles}
+                onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((a) => a.id !== id))}
+                onSubmitPrompt={handleSubmitPrompt}
+                onStopGeneration={handleStopGeneration}
+                onOpenSyncModal={(tab) => setConfigModal({ open: true, tab: tab || 'sync' })}
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <Suspense fallback={null}>
         <ConfigModal
@@ -699,19 +693,23 @@ export default function App() {
           }}
           onNotify={(msg, kind) => crootToast(msg, kind)}
         />
-        <LegalModal
-          open={legalModal.open}
-          initialTab={legalModal.tab}
-          onClose={() => setLegalModal((prev) => ({ ...prev, open: false }))}
-          onWipeAllData={handleWipeAllBrowserData}
-        />
+        {!showFirstRunSetup && (
+          <LegalModal
+            open={legalModal.open}
+            initialTab={legalModal.tab}
+            onClose={() => setLegalModal((prev) => ({ ...prev, open: false }))}
+            onWipeAllData={handleWipeAllBrowserData}
+          />
+        )}
       </Suspense>
 
-      <TokenConfirmDialog
-        message={tokenDialog.message}
-        onCancel={() => setTokenDialog({ message: '', onConfirm: null })}
-        onConfirm={() => tokenDialog.onConfirm?.()}
-      />
+      {!showFirstRunSetup && (
+        <TokenConfirmDialog
+          message={tokenDialog.message}
+          onCancel={() => setTokenDialog({ message: '', onConfirm: null })}
+          onConfirm={() => tokenDialog.onConfirm?.()}
+        />
+      )}
     </MotionConfig>
   );
 }

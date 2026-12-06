@@ -21,11 +21,15 @@ body,
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   scrollbar-color: var(--color-control-border) var(--color-paper);
+  transition: background-color var(--dur-ui) var(--ease-out), color var(--dur-ui) var(--ease-out);
 }
 
-#root {
+#root,
+.stage-shell {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 ::selection {
@@ -352,7 +356,7 @@ pre,
   flex-direction: column;
   background-color: var(--color-paper-2);
   border-right: 1px solid var(--color-rule);
-  transition: width var(--dur-ui) var(--ease-out), opacity var(--dur-micro) var(--ease-out);
+  transition: width var(--dur-ui) var(--ease-out), opacity var(--dur-ui) var(--ease-out), background-color var(--dur-ui) var(--ease-out);
   overflow: hidden;
 }
 
@@ -449,6 +453,21 @@ pre,
   gap: 0.3rem;
 }
 
+.session-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.session-rename-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0.3rem 0.55rem;
+  font-size: var(--text-xs);
+}
+
 .session-item {
   flex: 1;
   min-width: 0;
@@ -461,6 +480,7 @@ pre,
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
 }
 
 .session-item.active {
@@ -623,6 +643,12 @@ pre,
   gap: 0.6rem;
 }
 
+.chat-messages-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
 .msg-row {
   padding: 0.95rem 1.15rem;
   border-radius: var(--radius-md);
@@ -631,6 +657,18 @@ pre,
   flex-direction: column;
   gap: 0.45rem;
   max-width: 860px;
+  animation: lontarMsgEnter 0.34s var(--ease-out);
+}
+
+@keyframes lontarMsgEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .msg-row.user {

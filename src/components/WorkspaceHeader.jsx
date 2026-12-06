@@ -94,7 +94,7 @@ export default function WorkspaceHeader({
                     layoutId="web-mode-pill"
                     className="mode-pill-bg"
                     transition={{
-                      duration: prefersReducedMotion ? 0 : 0.18,
+                      duration: prefersReducedMotion ? 0 : 0.34,
                       ease: [0.22, 1, 0.36, 1],
                     }}
                   />

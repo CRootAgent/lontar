@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import LontarLogo from './LontarLogo';
 import { LANGUAGES, normalizeLanguageCode, tr } from '../core/i18n';
 import { decryptBundle, mergePayloadIntoConfig } from '../core/syncBundle';
@@ -21,6 +22,7 @@ export default function SetupOnboarding({
       : 'dark'
   );
   const fileInputRef = useRef(null);
+  const prefersReducedMotion = useReducedMotion();
   const lang = normalizeLanguageCode(config.language);
 
   const toggleTheme = () => {
@@ -120,7 +122,13 @@ export default function SetupOnboarding({
         </div>
       </div>
 
-      <section className="setup-card" aria-labelledby="setup-heading">
+      <motion.section
+        className="setup-card"
+        aria-labelledby="setup-heading"
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.99 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+      >
         <div className="setup-hero">
           <LontarLogo size={46} />
           <h1 id="setup-heading">Siapkan Kredensial Lontar</h1>
@@ -201,7 +209,7 @@ export default function SetupOnboarding({
             </button>
           </div>
         </form>
-      </section>
+      </motion.section>
     </div>
   );
 }

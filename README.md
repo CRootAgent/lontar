@@ -1,6 +1,6 @@
 # Lontar Web
 
-Antarmuka web resmi untuk ekosistem **Lontar** yang dibangun memakai **React 19 + Vite**, modul **CrootJS v0.0.28**, serta palet cokelat espresso yang selaras dengan Lontar CLI.
+Antarmuka web resmi untuk ekosistem **Lontar v1.3** yang dibangun memakai **React 19 + Vite**, modul **CrootJS v0.0.28**, serta palet Neutral Carbon Ash & Coral Sand (mode gelap/terang) yang selaras dengan Lontar CLI.
 
 ## Fitur Utama
 
@@ -18,4 +18,4 @@ npm run build
 npm test
 ```
 
-Dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)**, Ahmad Zakky Nurfauzan (NIM 714250028) & Izat Ibrahimovic Irawan (NIM 714250024), D4TI ULBI Bandung.
+Dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)**, **Ahmad Zakky Nurfauzan** (NPM: **714250028**) & **Izat Ibrahimovic Irawan** (NPM: **714250024**), D4TI ULBI Bandung.

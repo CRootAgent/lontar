@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   BUILTIN_DEFAULTS,
   canonicalProviderName,
@@ -65,8 +65,6 @@ export default function ConfigModal({
       setDraft(normalizeWebConfig(config));
     }
   }, [open, initialTab, config]);
-
-  if (!open) return null;
 
   const lang = normalizeLanguageCode(draft.language);
 
@@ -217,17 +215,29 @@ export default function ConfigModal({
   const customKeys = Object.keys(draft.custom_providers || {});
 
   return (
-    <div
-      id="modal-config"
-      className="modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="modal-config-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="modal-content">
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          id="modal-config"
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-config-title"
+          initial={prefersReducedMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <motion.div
+            className="modal-content"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: 10, scale: 0.985 }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          >
         <div className="modal-header">
           <h2 id="modal-config-title">Pengaturan API, Bahasa &amp; Sync Lontar</h2>
           <button
@@ -258,7 +268,7 @@ export default function ConfigModal({
                     layoutId="config-tab-pill"
                     className="modal-tab-bg"
                     transition={{
-                      duration: prefersReducedMotion ? 0 : 0.18,
+                      duration: prefersReducedMotion ? 0 : 0.32,
                       ease: [0.22, 1, 0.36, 1],
                     }}
                   />
@@ -730,7 +740,9 @@ export default function ConfigModal({
             {tr(lang, 'closeSave')}
           </button>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

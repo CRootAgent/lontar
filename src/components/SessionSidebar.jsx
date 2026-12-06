@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { BUILTIN_DEFAULTS, canonicalProviderName } from '../core/storage';
 import { checkBrowserCorsSupport } from '../core/providers';
 import { LANGUAGES, normalizeLanguageCode, tr } from '../core/i18n';
@@ -28,6 +29,9 @@ export default function SessionSidebar({
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [editingTitle, setEditingTitle] = useState('');
+  const prefersReducedMotion = useReducedMotion();
   const lang = normalizeLanguageCode(language);
 
   useEffect(() => {
@@ -64,22 +68,34 @@ export default function SessionSidebar({
   ]);
 
   const handleRenameClick = (sess) => {
-    const next = window.prompt(tr(lang, 'renamePrompt'), sess.name || '');
-    if (next && next.trim()) {
-      onRenameSession(sess.id, next.trim());
+    setEditingId(sess.id);
+    setEditingTitle(sess.name || '');
+  };
+
+  const commitInlineRename = (id) => {
+    const trimmed = editingTitle.trim();
+    if (trimmed) {
+      onRenameSession(id, trimmed);
     }
+    setEditingId(null);
   };
 
   return (
     <>
-      {sidebarOpen && (
-        <div
-          id="sidebar-backdrop"
-          className="drawer-backdrop mobile-backdrop-only"
-          aria-hidden="true"
-          onClick={onCloseSidebar}
-        />
-      )}
+      <AnimatePresence>
+        {sidebarOpen && (
+          <motion.div
+            id="sidebar-backdrop"
+            className="drawer-backdrop mobile-backdrop-only"
+            aria-hidden="true"
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            onClick={onCloseSidebar}
+          />
+        )}
+      </AnimatePresence>
 
       <aside
         id="sidebar-drawer"
@@ -150,34 +166,76 @@ export default function SessionSidebar({
               const isActive = sess.id === activeSessionId;
               return (
                 <div key={sess.id} className="session-row">
-                  <button
-                    type="button"
-                    className={`session-item ${isActive ? 'active' : ''}`}
-                    onClick={() => onSelectSession(sess.id)}
-                  >
-                    <span className="session-item-title">{sess.name || 'Sesi'}</span>
-                    <span className="session-item-meta tabular">
-                      {(sess.messages || []).length} ({sess.provider || defaultProvider})
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="session-action-btn"
-                    title="Ubah nama sesi"
-                    aria-label={`Ubah nama ${sess.name || 'sesi'}`}
-                    onClick={() => handleRenameClick(sess)}
-                  >
-                    ✎
-                  </button>
-                  <button
-                    type="button"
-                    className="session-del-btn"
-                    title={tr(lang, 'deleteConfirm')}
-                    aria-label={`${tr(lang, 'deleteConfirm')} ${sess.name || 'sesi'}`}
-                    onClick={() => onDeleteSession(sess.id)}
-                  >
-                    ×
-                  </button>
+                  {editingId === sess.id ? (
+                    <form
+                      className="session-rename-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        commitInlineRename(sess.id);
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="form-control session-rename-input"
+                        value={editingTitle}
+                        autoFocus
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            setEditingId(null);
+                          }
+                        }}
+                      />
+                      <button
+                        type="submit"
+                        className="session-action-btn"
+                        aria-label="Simpan nama sesi"
+                        title="Simpan"
+                      >
+                        ✓
+                      </button>
+                      <button
+                        type="button"
+                        className="session-del-btn"
+                        aria-label="Batal ubah nama"
+                        title="Batal"
+                        onClick={() => setEditingId(null)}
+                      >
+                        ×
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={`session-item ${isActive ? 'active' : ''}`}
+                        onClick={() => onSelectSession(sess.id)}
+                      >
+                        <span className="session-item-title">{sess.name || 'Sesi'}</span>
+                        <span className="session-item-meta tabular">
+                          {(sess.messages || []).length} ({sess.provider || defaultProvider})
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="session-action-btn"
+                        title="Ubah nama sesi"
+                        aria-label={`Ubah nama ${sess.name || 'sesi'}`}
+                        onClick={() => handleRenameClick(sess)}
+                      >
+                        ✎
+                      </button>
+                      <button
+                        type="button"
+                        className="session-del-btn"
+                        title={tr(lang, 'deleteConfirm')}
+                        aria-label={`${tr(lang, 'deleteConfirm')} ${sess.name || 'sesi'}`}
+                        onClick={() => onDeleteSession(sess.id)}
+                      >
+                        ×
+                      </button>
+                    </>
+                  )}
                 </div>
               );
             })

@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { computeAttachmentStats } from '../core/attachments';
 import { tr } from '../core/i18n';
 import LontarLogo from './LontarLogo';
@@ -171,56 +171,72 @@ export default function ChatStage({
       {messages.length > 0 && <h1 className="sr-only">Lontar Web</h1>}
 
       <div id="chat-messages" className="chat-messages" aria-live="polite">
-        {messages.length === 0 ? (
-          <section className="welcome-box">
-            <div className="welcome-brand-emblem">
-              <LontarLogo size={42} />
-            </div>
-            <h1>{pickGreeting(language, activeSession?.id)}</h1>
-            <p>{tr(language, 'welcomeDesc')}</p>
-            <div className="welcome-actions">
-              <button
-                type="button"
-                id="welcome-open-sync"
-                className="btn btn-primary"
-                onClick={() => onOpenSyncModal('sync')}
-              >
-                {tr(language, 'btnImportLontar')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => onOpenSyncModal('providers')}
-              >
-                {tr(language, 'btnConfigApi')}
-              </button>
-            </div>
-          </section>
-        ) : (
-          <>
-            {hiddenCount > 0 && (
-              <button
-                type="button"
-                className="btn btn-outline btn-load-older"
-                onClick={() => setVisibleCount((prev) => prev + WINDOW_STEP)}
-              >
-                Muat {Math.min(WINDOW_STEP, hiddenCount)} pesan sebelumnya ({hiddenCount} tersembunyi)
-              </button>
-            )}
-            {visibleMessages.map((msg, idx) => {
-              const msgKey = msg.id || `${msg.timestamp || idx}-${idx}`;
-              return (
-                <MessageRow
-                  key={msgKey}
-                  msg={msg}
-                  language={language}
-                  isCopied={copiedMsgKey === msgKey}
-                  onCopy={() => handleCopyMessage(msg, msgKey)}
-                />
-              );
-            })}
-          </>
-        )}
+        <AnimatePresence mode="wait">
+          {messages.length === 0 ? (
+            <motion.section
+              key={`welcome-${activeSession?.id || 'empty'}`}
+              className="welcome-box"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? undefined : { opacity: 0, y: -10 }}
+              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <div className="welcome-brand-emblem">
+                <LontarLogo size={42} />
+              </div>
+              <h1>{pickGreeting(language, activeSession?.id)}</h1>
+              <p>{tr(language, 'welcomeDesc')}</p>
+              <div className="welcome-actions">
+                <button
+                  type="button"
+                  id="welcome-open-sync"
+                  className="btn btn-primary"
+                  onClick={() => onOpenSyncModal('sync')}
+                >
+                  {tr(language, 'btnImportLontar')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => onOpenSyncModal('providers')}
+                >
+                  {tr(language, 'btnConfigApi')}
+                </button>
+              </div>
+            </motion.section>
+          ) : (
+            <motion.div
+              key="messages-feed"
+              className="chat-messages-feed"
+              initial={prefersReducedMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {hiddenCount > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-load-older"
+                  onClick={() => setVisibleCount((prev) => prev + WINDOW_STEP)}
+                >
+                  Muat {Math.min(WINDOW_STEP, hiddenCount)} pesan sebelumnya ({hiddenCount} tersembunyi)
+                </button>
+              )}
+              {visibleMessages.map((msg, idx) => {
+                const msgKey = msg.id || `${msg.timestamp || idx}-${idx}`;
+                return (
+                  <MessageRow
+                    key={msgKey}
+                    msg={msg}
+                    language={language}
+                    isCopied={copiedMsgKey === msgKey}
+                    onCopy={() => handleCopyMessage(msg, msgKey)}
+                  />
+                );
+              })}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {isBusy && (
           <div className="msg-row assistant streaming-row" role="status" aria-live="polite">
@@ -250,33 +266,54 @@ export default function ChatStage({
         <div ref={messagesEndRef} />
       </div>
 
-      {messages.length === 0 && <div className="welcome-bottom-glow" aria-hidden="true" />}
+      <AnimatePresence>
+        {messages.length === 0 && (
+          <motion.div
+            className="welcome-bottom-glow"
+            aria-hidden="true"
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+          />
+        )}
+      </AnimatePresence>
 
       <div className="chat-input-container">
-        {attachments.length > 0 && (
-          <div id="attachment-strip" className="attachment-strip" aria-label="Berkas terlampir">
-            {attachments.map((att) => (
-              <div key={att.id} className="attachment-chip">
-                <span className="att-kind-badge">{att.kind.toUpperCase()}</span>
-                <span>
-                  {att.name} (
-                  {att.kind === 'image'
-                    ? 'IMG'
-                    : `~${Math.ceil((att.text?.length || 0) / 4)} tok`}
-                  )
-                </span>
-                <button
-                  type="button"
-                  className="attachment-remove"
-                  aria-label={`Hapus lampiran ${att.name}`}
-                  onClick={() => onRemoveAttachment(att.id)}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <AnimatePresence>
+          {attachments.length > 0 && (
+            <motion.div
+              id="attachment-strip"
+              className="attachment-strip"
+              aria-label="Berkas terlampir"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? undefined : { opacity: 0, y: 4 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {attachments.map((att) => (
+                <div key={att.id} className="attachment-chip">
+                  <span className="att-kind-badge">{att.kind.toUpperCase()}</span>
+                  <span>
+                    {att.name} (
+                    {att.kind === 'image'
+                      ? 'IMG'
+                      : `~${Math.ceil((att.text?.length || 0) / 4)} tok`}
+                    )
+                  </span>
+                  <button
+                    type="button"
+                    className="attachment-remove"
+                    aria-label={`Hapus lampiran ${att.name}`}
+                    onClick={() => onRemoveAttachment(att.id)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <form
           id="chat-form"
@@ -313,34 +350,45 @@ export default function ChatStage({
           />
 
           <div ref={attachMenuWrapRef} className="attach-menu-wrap">
-            {attachMenuOpen && (
-              <div className="attach-popover" role="menu" aria-label="Sumber lampiran">
-                <button
-                  type="button"
-                  className="attach-popover-item"
-                  role="menuitem"
-                  onClick={() => cameraInputRef.current?.click()}
+            <AnimatePresence>
+              {attachMenuOpen && (
+                <motion.div
+                  className="attach-popover"
+                  role="menu"
+                  aria-label="Sumber lampiran"
+                  style={{ transformOrigin: 'bottom left' }}
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: 6, scale: 0.96 }}
+                  transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  Kamera
-                </button>
-                <button
-                  type="button"
-                  className="attach-popover-item"
-                  role="menuitem"
-                  onClick={() => galleryInputRef.current?.click()}
-                >
-                  Galeri / Foto
-                </button>
-                <button
-                  type="button"
-                  className="attach-popover-item"
-                  role="menuitem"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  File / Dokumen
-                </button>
-              </div>
-            )}
+                  <button
+                    type="button"
+                    className="attach-popover-item"
+                    role="menuitem"
+                    onClick={() => cameraInputRef.current?.click()}
+                  >
+                    Kamera
+                  </button>
+                  <button
+                    type="button"
+                    className="attach-popover-item"
+                    role="menuitem"
+                    onClick={() => galleryInputRef.current?.click()}
+                  >
+                    Galeri / Foto
+                  </button>
+                  <button
+                    type="button"
+                    className="attach-popover-item"
+                    role="menuitem"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    File / Dokumen
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <button
               type="button"
