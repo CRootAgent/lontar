@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -45,6 +46,18 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     steps:
+      - name: Wait for branch Pages build if active
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 24); do
+            STATUS=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=${{ github.sha }}" --jq '[.workflow_runs[] | select(.path == "dynamic/pages/pages-build-deployment") | .status] | .[0] // "none"')
+            echo "Attempt $i: branch pages-build status=$STATUS"
+            if [ "$STATUS" = "none" ] || [ "$STATUS" = "completed" ]; then
+              break
+            fi
+            sleep 5
+          done
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
