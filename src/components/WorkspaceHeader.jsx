@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { normalizeLanguageCode, tr } from '../core/i18n';
 import LontarLogo from './LontarLogo';
@@ -7,6 +8,16 @@ const MODES = [
   { id: 'plan', label: 'Plan' },
   { id: 'study', label: 'Study' },
 ];
+
+function getInitialWebTheme() {
+  if (typeof document !== 'undefined' && document.documentElement.dataset.theme) {
+    return document.documentElement.dataset.theme;
+  }
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)')?.matches) {
+    return 'light';
+  }
+  return 'dark';
+}
 
 export default function WorkspaceHeader({
   config,
@@ -20,6 +31,18 @@ export default function WorkspaceHeader({
 }) {
   const prefersReducedMotion = useReducedMotion();
   const lang = normalizeLanguageCode(config.language);
+  const [theme, setTheme] = useState(getInitialWebTheme);
+
+  const toggleTheme = () => {
+    const next = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem('lontar_theme', next);
+    } catch {
+      // Ignore storage failures
+    }
+  };
 
   return (
     <header className="app-header">
@@ -91,6 +114,33 @@ export default function WorkspaceHeader({
           onClick={onCompactSession}
         >
           Ringkas
+        </button>
+
+        <button
+          type="button"
+          id="btn-theme-toggle"
+          className="btn btn-icon"
+          aria-label={theme === 'light' ? 'Ganti ke tema gelap' : 'Ganti ke tema terang'}
+          title={theme === 'light' ? 'Ganti ke tema gelap' : 'Ganti ke tema terang'}
+          onClick={toggleTheme}
+        >
+          {theme === 'light' ? (
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <line x1="12" y1="2" x2="12" y2="4" />
+              <line x1="12" y1="20" x2="12" y2="22" />
+              <line x1="4.93" y1="4.93" x2="6.34" y2="6.34" />
+              <line x1="17.66" y1="17.66" x2="19.07" y2="19.07" />
+              <line x1="2" y1="12" x2="4" y2="12" />
+              <line x1="20" y1="12" x2="22" y2="12" />
+              <line x1="6.34" y1="17.66" x2="4.93" y2="19.07" />
+              <line x1="19.07" y1="4.93" x2="17.66" y2="6.34" />
+            </svg>
+          )}
         </button>
 
         <button

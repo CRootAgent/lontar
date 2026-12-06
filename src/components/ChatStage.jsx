@@ -5,6 +5,31 @@ import { tr } from '../core/i18n';
 import LontarLogo from './LontarLogo';
 import MarkdownContent from './MarkdownContent';
 
+const WELCOME_GREETINGS = {
+  id: [
+    'Mau bangun apa hari ini?',
+    'Ada kode atau dokumen yang perlu dibedah?',
+    'Siap merancang langkah berikutnya?',
+    'Mulai dari ide singkat atau lampirkan berkas.',
+  ],
+  en: [
+    'What are we building today?',
+    'Got code or a document to inspect?',
+    'Ready to map out your next step?',
+    'Start with a quick idea or attach a file.',
+  ],
+};
+
+function pickGreeting(lang, seed) {
+  const pool = WELCOME_GREETINGS[lang === 'en' ? 'en' : 'id'];
+  const s = String(seed || 'lontar');
+  let hash = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    hash = (hash * 31 + s.charCodeAt(i)) | 0;
+  }
+  return pool[Math.abs(hash) % pool.length];
+}
+
 const FILE_ACCEPT =
   '.txt,.md,.markdown,.json,.toml,.yaml,.yml,.csv,.tsv,.log,.js,.mjs,.jsx,.ts,.tsx,.rs,.py,.kt,.java,.go,.c,.cpp,.h,.css,.html,.xml,.svg,.sql,.sh,.docx,.pdf,.png,.jpg,.jpeg,.webp,.gif';
 
@@ -151,7 +176,7 @@ export default function ChatStage({
             <div className="welcome-brand-emblem">
               <LontarLogo size={42} />
             </div>
-            <h1>{tr(language, 'welcomeTitle')}</h1>
+            <h1>{pickGreeting(language, activeSession?.id)}</h1>
             <p>{tr(language, 'welcomeDesc')}</p>
             <div className="welcome-actions">
               <button
@@ -224,6 +249,8 @@ export default function ChatStage({
 
         <div ref={messagesEndRef} />
       </div>
+
+      {messages.length === 0 && <div className="welcome-bottom-glow" aria-hidden="true" />}
 
       <div className="chat-input-container">
         {attachments.length > 0 && (

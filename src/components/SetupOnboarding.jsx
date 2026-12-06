@@ -15,8 +15,24 @@ export default function SetupOnboarding({
   const [pin, setPin] = useState('');
   const [replaceAll, setReplaceAll] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [theme, setTheme] = useState(() =>
+    typeof document !== 'undefined' && document.documentElement.dataset.theme
+      ? document.documentElement.dataset.theme
+      : 'dark'
+  );
   const fileInputRef = useRef(null);
   const lang = normalizeLanguageCode(config.language);
+
+  const toggleTheme = () => {
+    const next = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem('lontar_theme', next);
+    } catch {
+      // Ignore
+    }
+  };
 
   const handleLoadFile = async (e) => {
     const file = e.target.files?.[0];
@@ -62,19 +78,46 @@ export default function SetupOnboarding({
           <span className="app-name">Lontar Web</span>
         </div>
 
-        <select
-          id="setup-lang-select"
-          className="lang-select"
-          aria-label={tr(lang, 'langHeading')}
-          value={lang}
-          onChange={(e) => onSelectLanguage(e.target.value)}
-        >
-          {LANGUAGES.map((entry) => (
-            <option key={entry.code} value={entry.code}>
-              {entry.code.toUpperCase()} · {entry.nativeName}
-            </option>
-          ))}
-        </select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <button
+            type="button"
+            className="btn btn-icon"
+            aria-label={theme === 'light' ? 'Ganti ke tema gelap' : 'Ganti ke tema terang'}
+            onClick={toggleTheme}
+          >
+            {theme === 'light' ? (
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="4" />
+                <line x1="12" y1="2" x2="12" y2="4" />
+                <line x1="12" y1="20" x2="12" y2="22" />
+                <line x1="4.93" y1="4.93" x2="6.34" y2="6.34" />
+                <line x1="17.66" y1="17.66" x2="19.07" y2="19.07" />
+                <line x1="2" y1="12" x2="4" y2="12" />
+                <line x1="20" y1="12" x2="22" y2="12" />
+                <line x1="6.34" y1="17.66" x2="4.93" y2="19.07" />
+                <line x1="19.07" y1="4.93" x2="17.66" y2="6.34" />
+              </svg>
+            )}
+          </button>
+
+          <select
+            id="setup-lang-select"
+            className="lang-select"
+            aria-label={tr(lang, 'langHeading')}
+            value={lang}
+            onChange={(e) => onSelectLanguage(e.target.value)}
+          >
+            {LANGUAGES.map((entry) => (
+              <option key={entry.code} value={entry.code}>
+                {entry.code.toUpperCase()} · {entry.nativeName}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <section className="setup-card" aria-labelledby="setup-heading">

@@ -53,3 +53,30 @@
   --dur-micro: 150ms;
   --dur-ui: 220ms;
 }
+
+:root[data-theme="light"] {
+  --color-paper: #FAF7F2;
+  --color-paper-2: #FFFFFF;
+  --color-paper-3: #EFE9DE;
+  --color-paper-code: #F4EFE7;
+
+  --color-ink: #181715;
+  --color-ink-2: #3F3C36;
+  --color-muted: #69645A;
+
+  --color-rule: #E0D8CA;
+  --color-control-border: #C7BCAE;
+
+  --color-accent: #C85A42;
+  --color-accent-hover: #B04832;
+  --color-accent-ink: #FFFFFF;
+  --color-accent-wash: #FCECE8;
+  --color-amber: #8F6022;
+  --color-danger: #DC2626;
+  --color-danger-border: #FCA5A5;
+  --color-danger-wash: #FEF2F2;
+
+  --color-build: #0284C7;
+  --color-plan: #B45309;
+  --color-study: #15803D;
+}

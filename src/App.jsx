@@ -59,6 +59,56 @@ function loadInitialSessions(defaultProvider) {
   };
 }
 
+const FILLER_PREFIXES = [
+  'tolong ',
+  'bantu aku ',
+  'bantu saya ',
+  'bantu ',
+  'bisakah kamu ',
+  'bisa ',
+  'coba ',
+  'jelaskan tentang ',
+  'jelaskan ',
+  'buatkan ',
+  'buatin ',
+  'please ',
+  'can you ',
+  'could you ',
+  'help me ',
+  'halo ',
+  'hai ',
+  'hey ',
+];
+
+function summarizeSessionTitle(rawPrompt) {
+  let text = String(rawPrompt || '')
+    .split('[Lampiran:')[0]
+    .replace(/[`#*>\n\r]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return 'Sesi Baru';
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const lower = text.toLowerCase();
+    for (const prefix of FILLER_PREFIXES) {
+      if (lower.startsWith(prefix) && text.length > prefix.length + 4) {
+        text = text.slice(prefix.length).trimStart();
+        changed = true;
+        break;
+      }
+    }
+  }
+
+  text = text.charAt(0).toUpperCase() + text.slice(1);
+  if (text.length <= 36) return text;
+  const clipped = text.slice(0, 36);
+  const lastSpace = clipped.lastIndexOf(' ');
+  const cut = lastSpace >= 16 ? clipped.slice(0, lastSpace) : clipped;
+  return `${cut.replace(/[,.:;]+$/, '')}...`;
+}
+
 export default function App() {
   const [config, setConfig] = useState(() => loadWebConfig(crootGetLocal));
   const [sessionState, setSessionState] = useState(() =>
@@ -365,7 +415,10 @@ export default function App() {
         if (s.id !== targetSessionId) return s;
         return {
           ...s,
-          name: s.name === 'Sesi Baru' && s.messages.length === 0 ? finalPrompt.slice(0, 36) : s.name,
+          name:
+            (s.name === 'Sesi Baru' || /^Sesi \d+$/.test(s.name)) && s.messages.length === 0
+              ? summarizeSessionTitle(finalPrompt)
+              : s.name,
           provider: activeProvider,
           messages: existingMessages,
         };
