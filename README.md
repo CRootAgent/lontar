@@ -18,4 +18,4 @@ npm run build
 npm test
 ```
 
-Dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)**, Ahmad Zakky Nurfauzan (NIM 714250028), D4TI ULBI Bandung.
+Dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)**, Ahmad Zakky Nurfauzan (NIM 714250028) & Izat Ibrahimovic Irawan (NIM 714250024), D4TI ULBI Bandung.

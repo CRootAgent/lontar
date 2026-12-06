@@ -76,7 +76,7 @@ export default function WorkspaceHeader({
         </a>
       </div>
 
-      {/* Minimal Topbar Controls: Mode Build/Plan/Study + Ringkas ONLY */}
+      {/* Minimal Topbar Controls: Mode Build/Plan/Study + Ringkas */}
       <div className="header-controls">
         <div className="mode-group" role="group" aria-label="Mode kerja Lontar">
           {MODES.map((m) => {
@@ -115,7 +115,9 @@ export default function WorkspaceHeader({
         >
           Ringkas
         </button>
+      </div>
 
+      <div className="header-utility-icons">
         <button
           type="button"
           id="btn-theme-toggle"

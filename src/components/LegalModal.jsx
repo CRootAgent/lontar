@@ -99,7 +99,7 @@ export default function LegalModal({
                   <strong>Tanggung Jawab Kunci API (BYOK):</strong> Kuota, biaya tagihan, dan batas usia kelayakan akun penyedia API eksternal mengikuti syarat &amp; ketentuan masing-masing penyedia AI yang Anda hubungkan.
                 </li>
                 <li>
-                  <strong>Pengembang:</strong> Ahmad Zakky Nurfauzan (NIM 714250028), Proyek 2 D4 Teknik Informatika ULBI Bandung 2026 · Pelaporan isu:{' '}
+                  <strong>Pengembang:</strong> Ahmad Zakky Nurfauzan (NIM 714250028) &amp; Izat Ibrahimovic Irawan (NIM 714250024), Proyek 2 D4 Teknik Informatika ULBI Bandung 2026 · Pelaporan isu:{' '}
                   <a
                     href="https://github.com/CRootAgent/crootagent/issues"
                     target="_blank"

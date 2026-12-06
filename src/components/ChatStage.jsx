@@ -365,9 +365,14 @@ export default function ChatStage({
             id="input-prompt"
             className="chat-textarea"
             placeholder={tr(language, 'promptPlaceholder')}
-            rows={2}
+            rows={1}
             value={promptText}
-            onChange={(e) => onPromptChange(e.target.value)}
+            onChange={(e) => {
+              onPromptChange(e.target.value);
+              const el = e.target;
+              el.style.height = 'auto';
+              el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
+            }}
             onKeyDown={(e) => {
               const isTouchDevice =
                 typeof window !== 'undefined' &&
@@ -410,7 +415,7 @@ export default function ChatStage({
         </form>
 
         <div className="input-meta">
-          <span>{tr(language, 'metaHint')}</span>
+          <span className="input-meta-hint">{tr(language, 'metaHint')}</span>
           <span id="token-estimate" className="tabular">
             {tr(language, 'charCount', {
               chars: stats.chars.toLocaleString('id-ID'),

@@ -174,8 +174,7 @@ const TRANSLATIONS = {
     btnImportLontar: 'Impor Paket lontar1.',
     btnPickFile: 'Lampirkan (.docx, PDF, kode, gambar)',
     attachAria: 'Lampirkan berkas (.docx, PDF, teks/kode, atau gambar)',
-    promptPlaceholder:
-      'Ketik pesan, /compact untuk ringkas riwayat, atau tempel potongan kode/log...',
+    promptPlaceholder: 'Tulis pesan atau lampirkan berkas...',
     sendBtn: 'Kirim',
     stopBtn: 'Hentikan',
     compactBtn: 'Ringkas Sesi',
