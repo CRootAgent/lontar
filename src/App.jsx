@@ -1,0 +1,570 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MotionConfig } from 'motion/react';
+import { Globals as SpringGlobals } from '@react-spring/web';
+import WorkspaceHeader from './components/WorkspaceHeader';
+import SessionSidebar from './components/SessionSidebar';
+import ChatStage from './components/ChatStage';
+import ConfigModal from './components/ConfigModal';
+import TokenConfirmDialog from './components/TokenConfirmDialog';
+import { crootGetLocal, crootSetLocal, crootToast } from './lib/croot';
+import {
+  BUILTIN_DEFAULTS,
+  CONFIG_LEGACY_KEY,
+  CONFIG_V2_KEY,
+  canonicalProviderName,
+  createEmptyWebConfig,
+  loadWebConfig,
+  normalizeWebConfig,
+  recordRecentModel,
+  saveWebConfig,
+} from './core/storage';
+import {
+  checkBrowserCorsSupport,
+  compactSessionHistory,
+  sendProviderChatWithFailover,
+} from './core/providers';
+import {
+  computeAttachmentStats,
+  processSelectedFile,
+  shouldConfirmLargeAttachments,
+} from './core/attachments';
+import { getLanguageMeta, normalizeLanguageCode, tr } from './core/i18n';
+
+const SESSIONS_KEY = 'lontar_sessions';
+const ACTIVE_SESSION_KEY = 'lontar_active_session_id';
+
+function loadInitialSessions(defaultProvider) {
+  const stored = crootGetLocal(SESSIONS_KEY);
+  const validList = Array.isArray(stored) && stored.length > 0 ? stored : null;
+  if (validList) {
+    const savedActive = crootGetLocal(ACTIVE_SESSION_KEY);
+    const activeId = validList.some((s) => s.id === savedActive) ? savedActive : validList[0].id;
+    return { sessions: validList, activeId };
+  }
+  const initialId = `sess_${Date.now().toString(36)}`;
+  return {
+    sessions: [
+      {
+        id: initialId,
+        name: 'Sesi Baru',
+        provider: defaultProvider,
+        createdAt: new Date().toISOString(),
+        messages: [],
+      },
+    ],
+    activeId: initialId,
+  };
+}
+
+export default function App() {
+  const [config, setConfig] = useState(() => loadWebConfig(crootGetLocal));
+  const [sessionState, setSessionState] = useState(() =>
+    loadInitialSessions(config.default_provider)
+  );
+  const [promptText, setPromptText] = useState('');
+  const [attachments, setAttachments] = useState([]);
+  const [isBusy, setIsBusy] = useState(false);
+  const [streamingDraft, setStreamingDraft] = useState(null);
+  const [busyStatus, setBusyStatus] = useState('');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [configModal, setConfigModal] = useState({ open: false, tab: 'sync' });
+  const [tokenDialog, setTokenDialog] = useState({ message: '', onConfirm: null });
+  const abortControllerRef = useRef(null);
+
+  const lang = normalizeLanguageCode(config.language);
+
+  // Sync HTML lang/dir attributes (supports RTL Arabic cleanly)
+  useEffect(() => {
+    const meta = getLanguageMeta(lang);
+    document.documentElement.lang = meta.code;
+    document.documentElement.dir = meta.dir || 'ltr';
+  }, [lang]);
+
+  // Sync @react-spring/web reduced-motion setting
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncSpring = () => {
+      SpringGlobals.assign({ skipAnimation: mq.matches });
+    };
+    syncSpring();
+    mq.addEventListener('change', syncSpring);
+    return () => mq.removeEventListener('change', syncSpring);
+  }, []);
+
+  // Live elapsed counter during generation
+  useEffect(() => {
+    if (!isBusy) {
+      setElapsedSeconds(0);
+      return undefined;
+    }
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSeconds((Date.now() - startedAt) / 1000);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [isBusy]);
+
+  // Persist sessions cleanly
+  useEffect(() => {
+    crootSetLocal(SESSIONS_KEY, sessionState.sessions);
+    crootSetLocal(ACTIVE_SESSION_KEY, sessionState.activeId);
+  }, [sessionState]);
+
+  // Abort active stream on unmount
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
+
+  // Escape closes dialogs and mobile drawer
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (tokenDialog.message) {
+        setTokenDialog({ message: '', onConfirm: null });
+        return;
+      }
+      if (configModal.open) {
+        setConfigModal((prev) => ({ ...prev, open: false }));
+        return;
+      }
+      setMobileSidebarOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tokenDialog.message, configModal.open]);
+
+  const activeSession =
+    sessionState.sessions.find((s) => s.id === sessionState.activeId) || sessionState.sessions[0];
+
+  const activeProvider = canonicalProviderName(config.default_provider);
+  const activeModelId =
+    config.custom_providers[activeProvider]?.model ||
+    config.providers[activeProvider]?.model ||
+    BUILTIN_DEFAULTS[activeProvider]?.model ||
+    'default-model';
+
+  const baseUrl =
+    config.custom_providers[activeProvider]?.base_url ||
+    config.providers[activeProvider]?.base_url;
+  const corsStatus = checkBrowserCorsSupport(activeProvider, baseUrl);
+  const hasKey =
+    Boolean(config.custom_providers[activeProvider]?.api_key) ||
+    Boolean(config.providers[activeProvider]?.api_key) ||
+    activeProvider === 'ollama';
+
+  const statusBadgeText = `${activeProvider} (${
+    hasKey ? corsStatus.badge : 'Kunci belum diset'
+  })`;
+
+  const persistWebConfig = useCallback((nextCfg) => {
+    const clean = normalizeWebConfig(nextCfg);
+    setConfig(clean);
+    saveWebConfig(clean, crootSetLocal);
+    return clean;
+  }, []);
+
+  const handleSelectMode = (mode) => {
+    persistWebConfig({ ...config, mode });
+  };
+
+  const handleSelectLanguage = (nextLang) => {
+    persistWebConfig({ ...config, language: normalizeLanguageCode(nextLang) });
+  };
+
+  const handleSelectProviderModel = (prov, modelId) => {
+    const canon = canonicalProviderName(prov);
+    const next = normalizeWebConfig({
+      ...config,
+      default_provider: canon,
+      custom_providers: config.custom_providers[canon]
+        ? {
+            ...config.custom_providers,
+            [canon]: { ...config.custom_providers[canon], model: modelId },
+          }
+        : config.custom_providers,
+      providers: config.providers[canon]
+        ? {
+            ...config.providers,
+            [canon]: { ...config.providers[canon], model: modelId },
+          }
+        : config.providers,
+    });
+    const updated = recordRecentModel(next, canon, modelId);
+    persistWebConfig(updated);
+  };
+
+  const handleNewSession = () => {
+    const id = `sess_${Date.now().toString(36)}`;
+    setSessionState((prev) => ({
+      activeId: id,
+      sessions: [
+        {
+          id,
+          name: `Sesi ${prev.sessions.length + 1}`,
+          provider: activeProvider,
+          createdAt: new Date().toISOString(),
+          messages: [],
+        },
+        ...prev.sessions,
+      ],
+    }));
+    crootToast('Sesi baru dibuat.', 'success');
+  };
+
+  const handleRenameSession = (id, newName) => {
+    setSessionState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) => (s.id === id ? { ...s, name: newName } : s)),
+    }));
+  };
+
+  const handleDeleteSession = (id) => {
+    setSessionState((prev) => {
+      if (prev.sessions.length <= 1) {
+        return {
+          ...prev,
+          sessions: prev.sessions.map((s) => (s.id === id ? { ...s, messages: [] } : s)),
+        };
+      }
+      const remaining = prev.sessions.filter((s) => s.id !== id);
+      const nextActive = prev.activeId === id ? remaining[0].id : prev.activeId;
+      return { activeId: nextActive, sessions: remaining };
+    });
+  };
+
+  const handleExportSessionMd = () => {
+    if (!activeSession) return;
+    let md = `# Lontar Web Session: ${activeSession.name}\n\n`;
+    md += `- Provider: ${activeSession.provider}\n- Tanggal: ${activeSession.createdAt}\n\n---\n\n`;
+    (activeSession.messages || []).forEach((m) => {
+      const who = m.role === 'user' ? tr(lang, 'you') : `Lontar (${m.model || ''})`;
+      md += `### ${who}\n\n${m.content}\n\n`;
+    });
+
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lontar-${activeSession.id}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    crootToast('Sesi berhasil diekspor ke Markdown.', 'success');
+  };
+
+  const handleCompactSession = async () => {
+    if (isBusy || !activeSession) return;
+    const targetId = activeSession.id;
+    setIsBusy(true);
+    setBusyStatus('Meringkas riwayat percakapan...');
+    setStreamingDraft(null);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    try {
+      const { messages: compacted, usedAi, compactedCount } = await compactSessionHistory({
+        providerId: activeProvider,
+        model: activeModelId,
+        config,
+        messages: activeSession.messages || [],
+        language: lang,
+        signal: controller.signal,
+      });
+      if (compactedCount > 0) {
+        setSessionState((prev) => ({
+          ...prev,
+          sessions: prev.sessions.map((s) =>
+            s.id === targetId ? { ...s, messages: compacted } : s
+          ),
+        }));
+        crootToast(
+          `${compactedCount} pesan lama diringkas (${usedAi ? 'AI' : 'lokal'}).`,
+          'success'
+        );
+      } else {
+        crootToast('Riwayat masih ringkas (<= 4 pesan).', 'warning');
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        crootToast(err.message, 'error');
+      }
+    } finally {
+      abortControllerRef.current = null;
+      setIsBusy(false);
+      setBusyStatus('');
+    }
+  };
+
+  const handleAttachFiles = async (files) => {
+    const parsedItems = [];
+    for (const f of files) {
+      try {
+        const parsed = await processSelectedFile(f);
+        parsedItems.push(parsed);
+      } catch (err) {
+        crootToast(err.message, 'error');
+      }
+    }
+    if (parsedItems.length > 0) {
+      setAttachments((prev) => [...prev, ...parsedItems]);
+    }
+  };
+
+  const handleStopGeneration = () => {
+    abortControllerRef.current?.abort();
+  };
+
+  const dispatchPrompt = async (finalPrompt, snapshotAttachments) => {
+    const targetSessionId = activeSession.id;
+    const attachmentNote =
+      snapshotAttachments.length > 0
+        ? `\n\n[Lampiran: ${snapshotAttachments.map((a) => a.name).join(', ')}]`
+        : '';
+
+    const userMsg = {
+      id: `msg_u_${Date.now().toString(36)}`,
+      role: 'user',
+      content: `${finalPrompt}${attachmentNote}`,
+      timestamp: new Date().toISOString(),
+    };
+
+    const existingMessages = [...(activeSession.messages || []), userMsg];
+
+    setSessionState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) => {
+        if (s.id !== targetSessionId) return s;
+        return {
+          ...s,
+          name: s.name === 'Sesi Baru' && s.messages.length === 0 ? finalPrompt.slice(0, 36) : s.name,
+          provider: activeProvider,
+          messages: existingMessages,
+        };
+      }),
+    }));
+
+    const nextCfg = recordRecentModel(config, activeProvider, activeModelId);
+    persistWebConfig(nextCfg);
+    setPromptText('');
+    setAttachments([]);
+    setIsBusy(true);
+    setBusyStatus(tr(lang, 'connecting', { provider: activeProvider, model: activeModelId }));
+    setStreamingDraft({ content: '', thinking: '', providerId: activeProvider, model: activeModelId });
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    let lastStreamSnap = { content: '', thinking: '', providerId: activeProvider, model: activeModelId };
+
+    try {
+      const result = await sendProviderChatWithFailover({
+        providerId: activeProvider,
+        model: activeModelId,
+        config: nextCfg,
+        messages: existingMessages,
+        attachments: snapshotAttachments,
+        mode: nextCfg.mode || 'build',
+        language: lang,
+        allowFailover: nextCfg.auto_failover !== false,
+        signal: controller.signal,
+        onStatus: (info) => {
+          const msg =
+            info.phase === 'failover'
+              ? `Failover: ${info.fromProviderId} -> ${info.providerId} (${info.model})...`
+              : tr(lang, 'connecting', { provider: info.providerId, model: info.model });
+          setBusyStatus(msg);
+          lastStreamSnap = {
+            ...lastStreamSnap,
+            providerId: info.providerId,
+            model: info.model,
+            content: '',
+            thinking: '',
+          };
+          setStreamingDraft({ ...lastStreamSnap });
+        },
+        onDelta: ({ text, thinking }) => {
+          lastStreamSnap = {
+            ...lastStreamSnap,
+            content: text,
+            thinking,
+          };
+          setStreamingDraft({ ...lastStreamSnap });
+        },
+      });
+
+      const okMsg = {
+        id: `msg_a_${Date.now().toString(36)}`,
+        role: 'assistant',
+        content: result.content,
+        thinking: result.thinking || '',
+        model: `${result.model} / ${result.providerId}`,
+        failedOverFrom: result.failedOverFrom,
+        timestamp: new Date().toISOString(),
+      };
+      setSessionState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          s.id === targetSessionId ? { ...s, messages: [...s.messages, okMsg] } : s
+        ),
+      }));
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        const partial = lastStreamSnap.content.trim();
+        const noticeMsg = {
+          id: `msg_abort_${Date.now().toString(36)}`,
+          role: 'assistant',
+          isError: !partial,
+          content: partial || tr(lang, 'abortedMsg'),
+          thinking: lastStreamSnap.thinking || '',
+          model: `${lastStreamSnap.model} / ${lastStreamSnap.providerId} (stopped)`,
+          timestamp: new Date().toISOString(),
+        };
+        setSessionState((prev) => ({
+          ...prev,
+          sessions: prev.sessions.map((s) =>
+            s.id === targetSessionId ? { ...s, messages: [...s.messages, noticeMsg] } : s
+          ),
+        }));
+        crootToast(tr(lang, 'abortedMsg'), 'warning');
+      } else {
+        crootToast(err.message, 'error');
+        const errMsg = {
+          id: `msg_err_${Date.now().toString(36)}`,
+          role: 'assistant',
+          isError: true,
+          content: `Galat: ${err.message}`,
+          model: `${activeProvider} / error`,
+          timestamp: new Date().toISOString(),
+        };
+        setSessionState((prev) => ({
+          ...prev,
+          sessions: prev.sessions.map((s) =>
+            s.id === targetSessionId ? { ...s, messages: [...s.messages, errMsg] } : s
+          ),
+        }));
+      }
+    } finally {
+      abortControllerRef.current = null;
+      setIsBusy(false);
+      setStreamingDraft(null);
+      setBusyStatus('');
+    }
+  };
+
+  const handleSubmitPrompt = () => {
+    if (isBusy) return;
+    const trimmed = promptText.trim();
+    if (!trimmed && attachments.length === 0) return;
+
+    if (trimmed === '/compact' && attachments.length === 0) {
+      setPromptText('');
+      handleCompactSession();
+      return;
+    }
+
+    const finalPrompt = trimmed || 'Analisis seluruh berkas lampiran ini.';
+    const snapshot = [...attachments];
+
+    if (shouldConfirmLargeAttachments(snapshot, finalPrompt)) {
+      const stats = computeAttachmentStats(snapshot, finalPrompt);
+      setTokenDialog({
+        message: `Lampiran Anda berjumlah ${stats.chars.toLocaleString('id-ID')} karakter (perkiraan ~${stats.estimatedTokens.toLocaleString('id-ID')} token). Pengiriman konteks besar dapat menghabiskan kuota API dengan cepat. Lanjutkan mengirim?`,
+        onConfirm: () => {
+          setTokenDialog({ message: '', onConfirm: null });
+          dispatchPrompt(finalPrompt, snapshot);
+        },
+      });
+      return;
+    }
+
+    dispatchPrompt(finalPrompt, snapshot);
+  };
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <a href="#input-prompt" className="skip-link">
+        {tr(lang, 'skipToChat')}
+      </a>
+
+      <WorkspaceHeader
+        config={config}
+        activeModelId={activeModelId}
+        mobileSidebarOpen={mobileSidebarOpen}
+        onToggleSidebar={() => setMobileSidebarOpen((v) => !v)}
+        onSelectMode={handleSelectMode}
+        onSelectProviderModel={handleSelectProviderModel}
+        onSelectLanguage={handleSelectLanguage}
+        onOpenConfig={() => setConfigModal({ open: true, tab: 'sync' })}
+        onNewSession={handleNewSession}
+      />
+
+      <div className="app-layout">
+        <SessionSidebar
+          sessions={sessionState.sessions}
+          activeSessionId={activeSession.id}
+          defaultProvider={activeProvider}
+          statusLabel={statusBadgeText}
+          corsSupported={corsStatus.supported}
+          autoFailover={config.auto_failover !== false}
+          language={lang}
+          mobileOpen={mobileSidebarOpen}
+          isBusy={isBusy}
+          onSelectSession={(id) => {
+            setSessionState((prev) => ({ ...prev, activeId: id }));
+            setMobileSidebarOpen(false);
+          }}
+          onRenameSession={handleRenameSession}
+          onDeleteSession={handleDeleteSession}
+          onExportSession={handleExportSessionMd}
+          onCompactSession={handleCompactSession}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+        />
+
+        <ChatStage
+          activeSession={activeSession}
+          activeProvider={activeProvider}
+          activeModelId={activeModelId}
+          corsNotice={!corsStatus.supported ? corsStatus.reason : ''}
+          promptText={promptText}
+          attachments={attachments}
+          isBusy={isBusy}
+          streamingDraft={streamingDraft}
+          busyStatus={busyStatus}
+          elapsedSeconds={elapsedSeconds}
+          language={lang}
+          onPromptChange={setPromptText}
+          onAttachFiles={handleAttachFiles}
+          onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((a) => a.id !== id))}
+          onSubmitPrompt={handleSubmitPrompt}
+          onStopGeneration={handleStopGeneration}
+          onOpenSyncModal={(tab) => setConfigModal({ open: true, tab: tab || 'sync' })}
+        />
+      </div>
+
+      <ConfigModal
+        open={configModal.open}
+        initialTab={configModal.tab}
+        config={config}
+        onClose={() => setConfigModal((prev) => ({ ...prev, open: false }))}
+        onSaveConfig={(nextCfg, shouldClose) => {
+          persistWebConfig(nextCfg);
+          if (shouldClose) setConfigModal((prev) => ({ ...prev, open: false }));
+        }}
+        onClearAllKeys={() => {
+          const empty = createEmptyWebConfig();
+          empty.language = lang;
+          empty.auto_failover = config.auto_failover !== false;
+          setConfig(empty);
+          crootSetLocal(CONFIG_V2_KEY, empty);
+          crootSetLocal(CONFIG_LEGACY_KEY, null);
+          crootToast('Seluruh API key lokal browser dibersihkan.', 'success');
+        }}
+        onNotify={(msg, kind) => crootToast(msg, kind)}
+      />
+
+      <TokenConfirmDialog
+        message={tokenDialog.message}
+        onCancel={() => setTokenDialog({ message: '', onConfirm: null })}
+        onConfirm={() => tokenDialog.onConfirm?.()}
+      />
+    </MotionConfig>
+  );
+}

@@ -3,142 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Lontar — Frontend Web CRootAgent (CrootJS)</title>
-  <meta name="description" content="Lontar adalah frontend web untuk CRootAgent berbasis CrootJS. Menjalankan sesi agen cerdas multi-API langsung dari peramban dengan penyimpanan lokal dan eksekusi perkakas.">
-  <link rel="icon" href="favicon.ico">
-  <link rel="stylesheet" href="css/style.css">
+  <title>Lontar Web: Ruang Kerja AI Multi-Provider Berbasis CrootJS</title>
+  <meta name="description" content="Antarmuka web resmi Lontar dengan React, Vite, CrootJS, streaming real-time SSE, auto-failover multi-provider, 12 bahasa, sinkronisasi lontar1., serta lampiran teks, kode, DOCX, PDF, dan gambar.">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
-
-  <!-- App Header -->
-  <header class="app-header">
-    <div class="header-left">
-      <span class="app-logo">📜</span>
-      <div class="app-titles">
-        <h1 class="app-name">Lontar</h1>
-        <span class="app-sub">Frontend Web CRootAgent &bull; CrootJS Native</span>
-      </div>
+  <div id="root"></div>
+  <noscript>
+    <div class="noscript-fallback">
+      <h1>Lontar Web</h1>
+      <p>Ruang kerja browser Lontar memerlukan JavaScript dan WebCrypto untuk terhubung ke API penyedia AI serta membuka paket <code>lontar1.</code>.</p>
     </div>
-    <div class="header-right">
-      <button id="btn-toggle-config" class="btn btn-sm btn-outline">⚙️ Konfigurasi API</button>
-      <button id="btn-new-session" class="btn btn-sm btn-primary">+ Sesi Baru</button>
-    </div>
-  </header>
-
-  <!-- Main Container -->
-  <div class="app-layout">
-
-    <!-- Sidebar: Sessions List -->
-    <aside class="sidebar">
-      <div class="sidebar-header">
-        <span class="sidebar-title">Riwayat Sesi</span>
-        <button id="btn-export-session" class="btn-icon-sm" title="Ekspor Sesi ke Markdown">📥</button>
-      </div>
-      <div id="session-list" class="session-list">
-        <!-- Rendered by JS -->
-      </div>
-      <div class="sidebar-footer">
-        <span id="active-provider-badge" class="badge badge-provider">Provider: Gemini</span>
-      </div>
-    </aside>
-
-    <!-- Main Chat Workspace -->
-    <main class="chat-workspace">
-      <!-- Chat Messages Container -->
-      <div id="chat-messages" class="chat-messages">
-        <div class="welcome-box">
-          <h2>Selamat Datang di Lontar 📜</h2>
-          <p>Antarmuka web resmi untuk <strong>CRootAgent</strong> dibangun menggunakan modul murni <strong>CrootJS</strong>.</p>
-          <div class="quick-tips">
-            <div class="tip-card">
-              <span class="tip-icon">🌐</span>
-              <strong>Multi-API:</strong> Terhubung ke Google Gemini, Groq, Anthropic, OpenAI, atau Ollama lokal.
-            </div>
-            <div class="tip-card">
-              <span class="tip-icon">🔒</span>
-              <strong>Privasi Kunci:</strong> API Key tersimpan aman hanya di <code>localStorage</code> peramban Anda.
-            </div>
-            <div class="tip-card">
-              <span class="tip-icon">⚡</span>
-              <strong>Zero-Build:</strong> Berjalan langsung tanpa bundler atau dependensi berat.
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Chat Input Area -->
-      <div class="chat-input-container">
-        <form id="chat-form" class="chat-form">
-          <textarea
-            id="input-prompt"
-            class="chat-textarea"
-            placeholder="Tanyakan kode, perintahkan analisis, atau minta buatkan berkas baru..."
-            rows="2"
-          ></textarea>
-          <button type="submit" id="btn-send" class="btn-send" title="Kirim Pesan">
-            <span>Kirim &rarr;</span>
-          </button>
-        </form>
-        <div class="input-meta">
-          <span>Tekan <strong>Shift + Enter</strong> untuk baris baru. Tekan <strong>Enter</strong> untuk mengirim.</span>
-          <span id="token-estimate" class="token-estimate">Karakter: 0</span>
-        </div>
-      </div>
-    </main>
-
-  </div>
-
-  <!-- Modal: API Configuration -->
-  <div id="modal-config" class="modal-overlay hidden">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3>⚙️ Pengaturan Multi-API Key</h3>
-        <button id="btn-close-config" class="btn-close">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div class="form-group">
-          <label for="cfg-provider">Penyedia Default</label>
-          <select id="cfg-provider" class="form-control">
-            <option value="gemini">Google Gemini (Free 1M Context)</option>
-            <option value="groq">Groq Cloud (Llama 3.3 70B Kilat)</option>
-            <option value="openai">OpenAI (GPT-4o)</option>
-            <option value="anthropic">Anthropic (Claude 3.5 Sonnet)</option>
-            <option value="ollama">Ollama Lokal (http://localhost:11434)</option>
-          </select>
-        </div>
-
-        <div class="form-group">
-          <label for="cfg-gemini-key">Google Gemini API Key</label>
-          <input type="password" id="cfg-gemini-key" class="form-control" placeholder="AIzaSy...">
-        </div>
-
-        <div class="form-group">
-          <label for="cfg-groq-key">Groq Cloud API Key</label>
-          <input type="password" id="cfg-groq-key" class="form-control" placeholder="gsk_...">
-        </div>
-
-        <div class="form-group">
-          <label for="cfg-openai-key">OpenAI API Key</label>
-          <input type="password" id="cfg-openai-key" class="form-control" placeholder="sk-...">
-        </div>
-
-        <div class="form-group">
-          <label for="cfg-anthropic-key">Anthropic API Key</label>
-          <input type="password" id="cfg-anthropic-key" class="form-control" placeholder="sk-ant-...">
-        </div>
-
-        <div class="form-group">
-          <label for="cfg-ollama-url">Ollama Host URL</label>
-          <input type="text" id="cfg-ollama-url" class="form-control" placeholder="http://localhost:11434">
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button id="btn-save-config" class="btn btn-primary">Simpan Konfigurasi</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- CrootJS Script Entry -->
-  <script type="module" src="js/main.js"></script>
+  </noscript>
+  <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>

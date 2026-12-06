@@ -1,31 +1,21 @@
-# lontar 📜
+# Lontar Web
 
-> **Lontar** adalah antarmuka web (web-based agent console) untuk **CRootAgent** yang dibangun sepenuhnya menggunakan ekosistem **CrootJS** (vanilla JavaScript ES6+ modules via CDN tanpa bundler atau dependensi berat).
+Antarmuka web resmi untuk ekosistem **Lontar** yang dibangun memakai **React 19 + Vite**, modul **CrootJS v0.0.28**, serta palet cokelat espresso yang selaras dengan Lontar CLI.
 
----
+## Fitur Utama
 
-## ✨ Fitur Utama
+- **Sinkronisasi `lontar1.` Ber-PIN:** Impor dan ekspor seluruh API key, model, Recent Models, serta endpoint kustom dengan enkripsi WebCrypto (`PBKDF2-HMAC-SHA256` + `AES-256-GCM`) agar terbaca oleh Lontar CLI maupun Lontar Android.
+- **Direct-Browser Multi-Provider & Streaming SSE:** Mendukung Groq, Google Gemini (`x-goog-api-key` header), OpenRouter, Hugging Face Router, OpenAI, Anthropic, serta endpoint OpenAI-compatible kustom secara langsung dari browser dengan streaming SSE real-time, filter lipat `<think>`, tombol Hentikan (`AbortController`), muat model live (`/models`), dan auto-failover otomatis antar penyedia CORS-ready. Provider yang memblokir CORS browser (seperti DeepSeek atau Ollama HTTP localhost dari halaman HTTPS) tetap disimpan untuk sinkronisasi ke CLI/Android.
+- **Lampiran Berkas & Konfirmasi Token:** Mendukung unggah berkas teks/kode/SVG, pembaca `.docx` murni di browser (`DecompressionStream` tanpa server/CDN), ekstraksi teks PDF di peramban (`pdfjs-dist`), serta gambar dengan dialog konfirmasi apabila total konteks melebihi `16.000` karakter (~`4.000` token).
+- **12 Bahasa, Mode Kerja & Ringkas Sesi:** Mendukung 12 bahasa antarmuka + arahan balasan AI, mode `Build`, `Plan`, dan `Study`, pencarian & ubah nama sesi, `/compact` ringkas konteks, perenderan Markdown + tombol salin kode, serta ekspor riwayat sesi ke Markdown.
 
-- **🌐 Multi-API Console:** Terhubung langsung ke Google Gemini, Groq Cloud, Anthropic Claude, OpenAI, dan Ollama lokal.
-- **🔒 Privasi Penuh:** Kunci API dan riwayat percakapan hanya disimpan di `localStorage` peramban pengguna.
-- **🗂️ Manajemen Sesi:** Membuat sesi baru, melanjutkan sesi lama, dan mengekspor riwayat obrolan ke format Markdown.
-- **⚡ Zero Build:** Cukup jalankan server lokal sederhana tanpa `npm install` atau bundler.
-
----
-
-## 🚀 Menjalankan Secara Lokal
+## Menjalankan & Pengujian Lokal
 
 ```bash
-# Menggunakan Python
-python3 -m http.server 8080
-
-# Buka di browser:
-# http://localhost:8080
+npm install
+npm run dev
+npm run build
+npm test
 ```
 
----
-
-## 📄 Lisensi
-
-Proyek ini dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)**.  
-Pengembang: **Ahmad Zakky Nurfauzan** (NIM: **714250028**) — D4TI ULBI Bandung.
+Dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)**, Ahmad Zakky Nurfauzan (NIM 714250028), D4TI ULBI Bandung.

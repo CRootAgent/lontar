@@ -1,0 +1,54 @@
+/*! hallmark: custom | antislop: during | ground: dark-espresso | ink: lontar-parchment | accent: palm-ochre | palette: synced with crootagent TUI */
+
+:root {
+  /* Surfaces (matched to crootagent/src/tui/mod.rs & crootagent.github.io) */
+  --color-paper: #14110F;
+  --color-paper-2: #1E1A16;
+  --color-paper-3: #29231D;
+  --color-paper-code: #0F0C0A;
+
+  /* Ink */
+  --color-ink: #F5EEDB;
+  --color-ink-2: #CFC5B4;
+  --color-muted: #A39787;
+
+  /* Borders & Interactive Controls */
+  --color-rule: #423930;
+  --color-control-border: #8A704A;
+
+  /* Accent: Lontar Palm-Ochre & Amber Alert */
+  --color-accent: #E2BC76;
+  --color-accent-hover: #EDD095;
+  --color-accent-ink: #14110F;
+  --color-accent-wash: #2E2314;
+  --color-amber: #F59E0B;
+  --color-danger: #F87171;
+  --color-danger-wash: #2D1816;
+
+  /* Semantic CLI Mode Indicators */
+  --color-build: #38BDF8;
+  --color-plan: #FBBF24;
+  --color-study: #4ADE80;
+
+  /* Typography */
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-body: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Scale */
+  --text-xs: 0.78rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-title: 1.35rem;
+
+  /* Radii & Geometry */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-micro: 150ms;
+  --dur-ui: 220ms;
+}
