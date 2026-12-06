@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { Globals as SpringGlobals } from '@react-spring/web';
 import WorkspaceHeader from './components/WorkspaceHeader';
 import SessionSidebar from './components/SessionSidebar';
 import ChatStage from './components/ChatStage';
-import ConfigModal from './components/ConfigModal';
 import TokenConfirmDialog from './components/TokenConfirmDialog';
+
+const ConfigModal = lazy(() => import('./components/ConfigModal'));
+const LegalModal = lazy(() => import('./components/LegalModal'));
 import { crootGetLocal, crootSetLocal, crootToast } from './lib/croot';
 import {
   BUILTIN_DEFAULTS,
@@ -69,6 +71,7 @@ export default function App() {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [configModal, setConfigModal] = useState({ open: false, tab: 'sync' });
+  const [legalModal, setLegalModal] = useState({ open: false, tab: 'privacy' });
   const [tokenDialog, setTokenDialog] = useState({ message: '', onConfirm: null });
   const abortControllerRef = useRef(null);
 
@@ -293,6 +296,28 @@ export default function App() {
     }
   };
 
+  const handleWipeAllBrowserData = () => {
+    const empty = createEmptyWebConfig();
+    empty.language = lang;
+    setConfig(empty);
+    crootSetLocal(CONFIG_V2_KEY, null);
+    crootSetLocal(CONFIG_LEGACY_KEY, null);
+    const freshId = `sess_${Date.now().toString(36)}`;
+    const freshSessions = [
+      {
+        id: freshId,
+        name: 'Sesi Baru',
+        provider: empty.default_provider,
+        createdAt: new Date().toISOString(),
+        messages: [],
+      },
+    ];
+    setSessionState({ activeId: freshId, sessions: freshSessions });
+    crootSetLocal(SESSIONS_KEY, null);
+    crootSetLocal(ACTIVE_SESSION_KEY, null);
+    crootToast('Seluruh kunci & riwayat sesi browser telah dihapus.', 'success');
+  };
+
   const handleAttachFiles = async (files) => {
     const parsedItems = [];
     for (const f of files) {
@@ -515,6 +540,10 @@ export default function App() {
           onDeleteSession={handleDeleteSession}
           onExportSession={handleExportSessionMd}
           onCompactSession={handleCompactSession}
+          onOpenLegal={(tab) => {
+            setLegalModal({ open: true, tab: tab || 'privacy' });
+            setMobileSidebarOpen(false);
+          }}
           onCloseMobile={() => setMobileSidebarOpen(false)}
         />
 
@@ -539,26 +568,34 @@ export default function App() {
         />
       </div>
 
-      <ConfigModal
-        open={configModal.open}
-        initialTab={configModal.tab}
-        config={config}
-        onClose={() => setConfigModal((prev) => ({ ...prev, open: false }))}
-        onSaveConfig={(nextCfg, shouldClose) => {
-          persistWebConfig(nextCfg);
-          if (shouldClose) setConfigModal((prev) => ({ ...prev, open: false }));
-        }}
-        onClearAllKeys={() => {
-          const empty = createEmptyWebConfig();
-          empty.language = lang;
-          empty.auto_failover = config.auto_failover !== false;
-          setConfig(empty);
-          crootSetLocal(CONFIG_V2_KEY, empty);
-          crootSetLocal(CONFIG_LEGACY_KEY, null);
-          crootToast('Seluruh API key lokal browser dibersihkan.', 'success');
-        }}
-        onNotify={(msg, kind) => crootToast(msg, kind)}
-      />
+      <Suspense fallback={null}>
+        <ConfigModal
+          open={configModal.open}
+          initialTab={configModal.tab}
+          config={config}
+          onClose={() => setConfigModal((prev) => ({ ...prev, open: false }))}
+          onSaveConfig={(nextCfg, shouldClose) => {
+            persistWebConfig(nextCfg);
+            if (shouldClose) setConfigModal((prev) => ({ ...prev, open: false }));
+          }}
+          onClearAllKeys={() => {
+            const empty = createEmptyWebConfig();
+            empty.language = lang;
+            empty.auto_failover = config.auto_failover !== false;
+            setConfig(empty);
+            crootSetLocal(CONFIG_V2_KEY, empty);
+            crootSetLocal(CONFIG_LEGACY_KEY, null);
+            crootToast('Seluruh API key lokal browser dibersihkan.', 'success');
+          }}
+          onNotify={(msg, kind) => crootToast(msg, kind)}
+        />
+        <LegalModal
+          open={legalModal.open}
+          initialTab={legalModal.tab}
+          onClose={() => setLegalModal((prev) => ({ ...prev, open: false }))}
+          onWipeAllData={handleWipeAllBrowserData}
+        />
+      </Suspense>
 
       <TokenConfirmDialog
         message={tokenDialog.message}

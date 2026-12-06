@@ -1,36 +1,37 @@
-/*! hallmark: custom | antislop: during | ground: dark-espresso | ink: lontar-parchment | accent: palm-ochre | palette: synced with crootagent TUI */
+/*! hallmark: custom | antislop: during | ground: carbon-ash | ink: crisp-cream | accent: coral-sand | palette: synced across ecosystem */
 
 :root {
-  /* Surfaces (matched to crootagent/src/tui/mod.rs & crootagent.github.io) */
-  --color-paper: #14110F;
-  --color-paper-2: #1E1A16;
-  --color-paper-3: #29231D;
-  --color-paper-code: #0F0C0A;
+  /* Surfaces: Neutral Carbon Ash */
+  --color-paper: #111215;
+  --color-paper-2: #181A1F;
+  --color-paper-3: #22252C;
+  --color-paper-code: #0B0C0E;
 
   /* Ink */
-  --color-ink: #F5EEDB;
-  --color-ink-2: #CFC5B4;
-  --color-muted: #A39787;
+  --color-ink: #F5F3EE;
+  --color-ink-2: #C9CBD1;
+  --color-muted: #9AA0AC;
 
   /* Borders & Interactive Controls */
-  --color-rule: #423930;
-  --color-control-border: #8A704A;
+  --color-rule: #2C3039;
+  --color-control-border: #4D5361;
 
-  /* Accent: Lontar Palm-Ochre & Amber Alert */
-  --color-accent: #E2BC76;
-  --color-accent-hover: #EDD095;
-  --color-accent-ink: #14110F;
-  --color-accent-wash: #2E2314;
-  --color-amber: #F59E0B;
+  /* Accent: Coral Sand & Cream Highlight */
+  --color-accent: #F2917B;
+  --color-accent-hover: #F9AA97;
+  --color-accent-ink: #111215;
+  --color-accent-wash: #261B1A;
+  --color-amber: #E5C79C;
   --color-danger: #F87171;
-  --color-danger-wash: #2D1816;
+  --color-danger-border: #7F3D39;
+  --color-danger-wash: #291618;
 
   /* Semantic CLI Mode Indicators */
   --color-build: #38BDF8;
   --color-plan: #FBBF24;
   --color-study: #4ADE80;
 
-  /* Typography */
+  /* Self-hosted Font Stacks */
   --font-display: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-body: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;

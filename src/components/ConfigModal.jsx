@@ -489,7 +489,13 @@ export default function ConfigModal({
                         />
                       </div>
 
-                      {discovered.length > 0 && (
+                      {fetchingProvider === def.id ? (
+                        <div className="synced-model-chips" aria-hidden="true">
+                          <span className="skeleton-bar" style={{ maxWidth: '130px' }} />
+                          <span className="skeleton-bar" style={{ maxWidth: '170px' }} />
+                          <span className="skeleton-bar" style={{ maxWidth: '110px' }} />
+                        </div>
+                      ) : discovered.length > 0 && (
                         <div className="synced-model-chips">
                           {discovered.slice(0, 12).map((mid) => (
                             <button

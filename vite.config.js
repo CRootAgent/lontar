@@ -11,7 +11,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           motion: ['motion', '@react-spring/web'],
-          engines: ['gsap', 'animejs'],
+          engines: ['animejs'],
         },
       },
     },

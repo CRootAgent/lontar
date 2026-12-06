@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { animate, stagger } from 'animejs';
 import { motion, useReducedMotion } from 'motion/react';
 import { computeAttachmentStats } from '../core/attachments';
@@ -17,6 +17,50 @@ const LONTAR_ASCII_ROWS = [
 
 const FILE_ACCEPT =
   '.txt,.md,.markdown,.json,.toml,.yaml,.yml,.csv,.tsv,.log,.js,.mjs,.jsx,.ts,.tsx,.rs,.py,.kt,.java,.go,.c,.cpp,.h,.css,.html,.xml,.svg,.sql,.sh,.docx,.pdf,.png,.jpg,.jpeg,.webp,.gif';
+
+const WINDOW_STEP = 50;
+
+const MessageRow = memo(function MessageRow({ msg, language, onCopy, isCopied }) {
+  return (
+    <article
+      className={`msg-row ${msg.role === 'user' ? 'user' : 'assistant'} ${
+        msg.isError ? 'error' : ''
+      }`}
+    >
+      <div className="msg-header">
+        <span className="msg-sender">
+          {msg.role === 'user'
+            ? tr(language, 'you')
+            : msg.isError
+              ? tr(language, 'errorLabel')
+              : 'Lontar'}
+        </span>
+        {msg.model && <span className="msg-model">[{msg.model}]</span>}
+        {msg.failedOverFrom && (
+          <span className="msg-failover-badge">
+            {tr(language, 'failoverTag', { from: msg.failedOverFrom })}
+          </span>
+        )}
+        {msg.timestamp && (
+          <span className="msg-time tabular">
+            {new Date(msg.timestamp).toLocaleTimeString(
+              language === 'en' ? 'en-US' : 'id-ID',
+              { hour: '2-digit', minute: '2-digit' }
+            )}
+          </span>
+        )}
+        <button type="button" className="msg-copy-btn" onClick={onCopy}>
+          {isCopied ? tr(language, 'copiedBtn') : tr(language, 'copyBtn')}
+        </button>
+      </div>
+      <MarkdownContent
+        text={msg.content}
+        thinking={msg.thinking || ''}
+        language={language}
+      />
+    </article>
+  );
+});
 
 export default function ChatStage({
   activeSession,
@@ -42,8 +86,18 @@ export default function ChatStage({
   const asciiRef = useRef(null);
   const prefersReducedMotion = useReducedMotion();
   const [copiedMsgKey, setCopiedMsgKey] = useState('');
+  const [visibleCount, setVisibleCount] = useState(WINDOW_STEP);
 
   const messages = activeSession?.messages || [];
+  useEffect(() => {
+    setVisibleCount(WINDOW_STEP);
+  }, [activeSession?.id]);
+
+  const hiddenCount = Math.max(0, messages.length - visibleCount);
+  const visibleMessages = useMemo(
+    () => (hiddenCount > 0 ? messages.slice(-visibleCount) : messages),
+    [messages, visibleCount, hiddenCount]
+  );
   const stats = computeAttachmentStats(attachments, promptText);
 
   useEffect(() => {
@@ -129,53 +183,29 @@ export default function ChatStage({
             </div>
           </section>
         ) : (
-          messages.map((msg, idx) => {
-            const msgKey = msg.id || `${msg.timestamp || idx}-${idx}`;
-            return (
-              <article
-                key={msgKey}
-                className={`msg-row ${msg.role === 'user' ? 'user' : 'assistant'} ${
-                  msg.isError ? 'error' : ''
-                }`}
+          <>
+            {hiddenCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-outline btn-load-older"
+                onClick={() => setVisibleCount((prev) => prev + WINDOW_STEP)}
               >
-                <div className="msg-header">
-                  <span className="msg-sender">
-                    {msg.role === 'user'
-                      ? tr(language, 'you')
-                      : msg.isError
-                        ? tr(language, 'errorLabel')
-                        : 'Lontar'}
-                  </span>
-                  {msg.model && <span className="msg-model">[{msg.model}]</span>}
-                  {msg.failedOverFrom && (
-                    <span className="msg-failover-badge">
-                      {tr(language, 'failoverTag', { from: msg.failedOverFrom })}
-                    </span>
-                  )}
-                  {msg.timestamp && (
-                    <span className="msg-time tabular">
-                      {new Date(msg.timestamp).toLocaleTimeString(
-                        language === 'en' ? 'en-US' : 'id-ID',
-                        { hour: '2-digit', minute: '2-digit' }
-                      )}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    className="msg-copy-btn"
-                    onClick={() => handleCopyMessage(msg, msgKey)}
-                  >
-                    {copiedMsgKey === msgKey ? tr(language, 'copiedBtn') : tr(language, 'copyBtn')}
-                  </button>
-                </div>
-                <MarkdownContent
-                  text={msg.content}
-                  thinking={msg.thinking || ''}
+                Muat {Math.min(WINDOW_STEP, hiddenCount)} pesan sebelumnya ({hiddenCount} tersembunyi)
+              </button>
+            )}
+            {visibleMessages.map((msg, idx) => {
+              const msgKey = msg.id || `${msg.timestamp || idx}-${idx}`;
+              return (
+                <MessageRow
+                  key={msgKey}
+                  msg={msg}
                   language={language}
+                  isCopied={copiedMsgKey === msgKey}
+                  onCopy={() => handleCopyMessage(msg, msgKey)}
                 />
-              </article>
-            );
-          })
+              );
+            })}
+          </>
         )}
 
         {isBusy && (
@@ -275,7 +305,10 @@ export default function ChatStage({
             value={promptText}
             onChange={(e) => onPromptChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
+              const isTouchDevice =
+                typeof window !== 'undefined' &&
+                window.matchMedia?.('(pointer: coarse)')?.matches;
+              if (e.key === 'Enter' && !e.shiftKey && !isTouchDevice && !e.nativeEvent?.isComposing) {
                 e.preventDefault();
                 onSubmitPrompt();
               }

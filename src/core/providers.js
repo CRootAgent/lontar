@@ -337,6 +337,19 @@ export async function sendProviderChatDetailed({
   const recentHistory = sanitizeHistoryTurns(messages);
   const wantStream = typeof onDelta === 'function';
 
+  const timeoutController = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    timeoutController.abort();
+  }, 90_000);
+  const onExternalAbort = () => timeoutController.abort();
+  if (signal) {
+    if (signal.aborted) timeoutController.abort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const activeSignal = timeoutController.signal;
+
   try {
     if (canon === 'gemini') {
       const base = (rawBaseUrl || BUILTIN_DEFAULTS.gemini.base_url).replace(/\/+$/, '');
@@ -371,7 +384,7 @@ export async function sendProviderChatDetailed({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents,
         }),
-        signal,
+        signal: activeSignal,
       });
 
       if (res.ok && wantStream && res.body && typeof res.body.getReader === 'function') {
@@ -465,7 +478,7 @@ export async function sendProviderChatDetailed({
           'anthropic-dangerous-direct-browser-access': 'true',
         },
         body: JSON.stringify(payloadBody),
-        signal,
+        signal: activeSignal,
       });
 
       if (res.ok && wantStream && res.body && typeof res.body.getReader === 'function') {
@@ -617,6 +630,9 @@ export async function sendProviderChatDetailed({
       model: activeModel,
     };
   } catch (err) {
+    if (timedOut) {
+      throw new Error(`Permintaan ke '${canon}' melewati batas waktu (timeout 90 detik).`);
+    }
     if (err?.name === 'AbortError' || signal?.aborted) {
       throw err;
     }
@@ -626,6 +642,9 @@ export async function sendProviderChatDetailed({
       );
     }
     throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    if (signal) signal.removeEventListener('abort', onExternalAbort);
   }
 }
 

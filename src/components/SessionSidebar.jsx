@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { tr } from '../core/i18n';
 
 export default function SessionSidebar({
@@ -16,12 +16,19 @@ export default function SessionSidebar({
   onDeleteSession,
   onExportSession,
   onCompactSession,
+  onOpenLegal,
   onCloseMobile,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery), 180);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const filteredSessions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     if (!q) return sessions;
     return sessions.filter((sess) => {
       const nameMatch = String(sess.name || '').toLowerCase().includes(q);
@@ -30,7 +37,7 @@ export default function SessionSidebar({
       );
       return nameMatch || msgMatch;
     });
-  }, [sessions, searchQuery]);
+  }, [sessions, debouncedQuery]);
 
   const activeSession = sessions.find((s) => s.id === activeSessionId);
   const canCompact = (activeSession?.messages || []).filter((m) => !m.isError).length > 4;
@@ -151,6 +158,14 @@ export default function SessionSidebar({
           <span className="field-help mono-sm">
             Failover: {autoFailover ? 'ON' : 'OFF'}
           </span>
+          <button
+            type="button"
+            id="btn-open-legal"
+            className="btn btn-ghost sidebar-legal-btn"
+            onClick={() => onOpenLegal('privacy')}
+          >
+            Privasi &amp; Hapus Data
+          </button>
         </div>
       </aside>
     </>
