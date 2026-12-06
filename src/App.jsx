@@ -4,6 +4,7 @@ import { Globals as SpringGlobals } from '@react-spring/web';
 import WorkspaceHeader from './components/WorkspaceHeader';
 import SessionSidebar from './components/SessionSidebar';
 import ChatStage from './components/ChatStage';
+import SetupOnboarding from './components/SetupOnboarding';
 import TokenConfirmDialog from './components/TokenConfirmDialog';
 
 const ConfigModal = lazy(() => import('./components/ConfigModal'));
@@ -69,7 +70,10 @@ export default function App() {
   const [streamingDraft, setStreamingDraft] = useState(null);
   const [busyStatus, setBusyStatus] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 900 : true
+  );
+  const [setupDismissed, setSetupDismissed] = useState(false);
   const [configModal, setConfigModal] = useState({ open: false, tab: 'sync' });
   const [legalModal, setLegalModal] = useState({ open: false, tab: 'privacy' });
   const [tokenDialog, setTokenDialog] = useState({ message: '', onConfirm: null });
@@ -129,7 +133,9 @@ export default function App() {
         setConfigModal((prev) => ({ ...prev, open: false }));
         return;
       }
-      setMobileSidebarOpen(false);
+      if (typeof window !== 'undefined' && window.innerWidth <= 820) {
+        setSidebarOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -503,6 +509,50 @@ export default function App() {
     dispatchPrompt(finalPrompt, snapshot);
   };
 
+  const hasAnyConfiguredKey =
+    Object.values(config.providers || {}).some((p) => Boolean(p?.api_key)) ||
+    Object.keys(config.custom_providers || {}).length > 0;
+  const showFirstRunSetup = !hasAnyConfiguredKey && !setupDismissed;
+  const canCompactActive =
+    (activeSession?.messages || []).filter((m) => !m.isError).length > 4;
+
+  if (showFirstRunSetup) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <SetupOnboarding
+          config={config}
+          onSelectLanguage={handleSelectLanguage}
+          onSaveImportedConfig={(nextCfg) => persistWebConfig(nextCfg)}
+          onOpenManualApiConfig={() => setConfigModal({ open: true, tab: 'providers' })}
+          onSkipSetup={() => setSetupDismissed(true)}
+          onNotify={(msg, kind) => crootToast(msg, kind)}
+        />
+        <Suspense fallback={null}>
+          <ConfigModal
+            open={configModal.open}
+            initialTab={configModal.tab}
+            config={config}
+            onClose={() => setConfigModal((prev) => ({ ...prev, open: false }))}
+            onSaveConfig={(nextCfg, shouldClose) => {
+              persistWebConfig(nextCfg);
+              if (shouldClose) setConfigModal((prev) => ({ ...prev, open: false }));
+            }}
+            onClearAllKeys={() => {
+              const empty = createEmptyWebConfig();
+              empty.language = lang;
+              empty.auto_failover = config.auto_failover !== false;
+              setConfig(empty);
+              crootSetLocal(CONFIG_V2_KEY, empty);
+              crootSetLocal(CONFIG_LEGACY_KEY, null);
+              crootToast('Seluruh API key lokal browser dibersihkan.', 'success');
+            }}
+            onNotify={(msg, kind) => crootToast(msg, kind)}
+          />
+        </Suspense>
+      </MotionConfig>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <a href="#input-prompt" className="skip-link">
@@ -511,18 +561,19 @@ export default function App() {
 
       <WorkspaceHeader
         config={config}
-        activeModelId={activeModelId}
-        mobileSidebarOpen={mobileSidebarOpen}
-        onToggleSidebar={() => setMobileSidebarOpen((v) => !v)}
+        sidebarOpen={sidebarOpen}
+        isBusy={isBusy}
+        canCompact={canCompactActive}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onSelectMode={handleSelectMode}
-        onSelectProviderModel={handleSelectProviderModel}
-        onSelectLanguage={handleSelectLanguage}
+        onCompactSession={handleCompactSession}
         onOpenConfig={() => setConfigModal({ open: true, tab: 'sync' })}
-        onNewSession={handleNewSession}
       />
 
       <div className="app-layout">
         <SessionSidebar
+          config={config}
+          activeModelId={activeModelId}
           sessions={sessionState.sessions}
           activeSessionId={activeSession.id}
           defaultProvider={activeProvider}
@@ -530,21 +581,27 @@ export default function App() {
           corsSupported={corsStatus.supported}
           autoFailover={config.auto_failover !== false}
           language={lang}
-          mobileOpen={mobileSidebarOpen}
-          isBusy={isBusy}
+          sidebarOpen={sidebarOpen}
           onSelectSession={(id) => {
             setSessionState((prev) => ({ ...prev, activeId: id }));
-            setMobileSidebarOpen(false);
+            if (typeof window !== 'undefined' && window.innerWidth <= 820) {
+              setSidebarOpen(false);
+            }
           }}
+          onNewSession={handleNewSession}
           onRenameSession={handleRenameSession}
           onDeleteSession={handleDeleteSession}
           onExportSession={handleExportSessionMd}
-          onCompactSession={handleCompactSession}
+          onSelectProviderModel={handleSelectProviderModel}
+          onSelectLanguage={handleSelectLanguage}
+          onOpenConfig={(tab) => setConfigModal({ open: true, tab: tab || 'sync' })}
           onOpenLegal={(tab) => {
             setLegalModal({ open: true, tab: tab || 'privacy' });
-            setMobileSidebarOpen(false);
+            if (typeof window !== 'undefined' && window.innerWidth <= 820) {
+              setSidebarOpen(false);
+            }
           }}
-          onCloseMobile={() => setMobileSidebarOpen(false)}
+          onCloseSidebar={() => setSidebarOpen(false)}
         />
 
         <ChatStage

@@ -1,19 +1,9 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { animate, stagger } from 'animejs';
 import { motion, useReducedMotion } from 'motion/react';
 import { computeAttachmentStats } from '../core/attachments';
 import { tr } from '../core/i18n';
+import LontarLogo from './LontarLogo';
 import MarkdownContent from './MarkdownContent';
-
-const LONTAR_ASCII_ROWS = [
-  '  ██        ▄██▄',
-  '  ██          ▀██▄',
-  '  ██            ▀██▄',
-  '  ██              ███',
-  '  ██            ▄██▀',
-  '▄▄██████      ▄██▀    ▄█▄',
-  '▀▀▀▀▀▀▀▀    ▀▀▀▀      ▀▀▀',
-];
 
 const FILE_ACCEPT =
   '.txt,.md,.markdown,.json,.toml,.yaml,.yml,.csv,.tsv,.log,.js,.mjs,.jsx,.ts,.tsx,.rs,.py,.kt,.java,.go,.c,.cpp,.h,.css,.html,.xml,.svg,.sql,.sh,.docx,.pdf,.png,.jpg,.jpeg,.webp,.gif';
@@ -83,41 +73,44 @@ export default function ChatStage({
 }) {
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
-  const asciiRef = useRef(null);
+  const galleryInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const attachMenuWrapRef = useRef(null);
   const prefersReducedMotion = useReducedMotion();
   const [copiedMsgKey, setCopiedMsgKey] = useState('');
   const [visibleCount, setVisibleCount] = useState(WINDOW_STEP);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
 
   const messages = activeSession?.messages || [];
   useEffect(() => {
     setVisibleCount(WINDOW_STEP);
   }, [activeSession?.id]);
 
+  useEffect(() => {
+    if (!attachMenuOpen) return undefined;
+    const onDocClick = (e) => {
+      if (attachMenuWrapRef.current && !attachMenuWrapRef.current.contains(e.target)) {
+        setAttachMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setAttachMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [attachMenuOpen]);
+
   const hiddenCount = Math.max(0, messages.length - visibleCount);
   const visibleMessages = useMemo(
     () => (hiddenCount > 0 ? messages.slice(-visibleCount) : messages),
     [messages, visibleCount, hiddenCount]
   );
-  const stats = computeAttachmentStats(attachments, promptText);
 
-  useEffect(() => {
-    if (messages.length === 0 && asciiRef.current && !prefersReducedMotion) {
-      const rows = asciiRef.current.querySelectorAll('.welcome-ascii-row');
-      if (rows.length) {
-        const anim = animate(rows, {
-          opacity: [0.35, 1],
-          translateX: [-6, 0],
-          delay: stagger(38),
-          duration: 280,
-          ease: 'outQuad',
-        });
-        return () => {
-          if (anim && typeof anim.revert === 'function') anim.revert();
-        };
-      }
-    }
-    return undefined;
-  }, [messages.length, prefersReducedMotion]);
+  const stats = computeAttachmentStats(attachments, promptText);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
@@ -135,6 +128,13 @@ export default function ChatStage({
     }
   };
 
+  const handleFilesSelected = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length) onAttachFiles(files);
+    e.target.value = '';
+    setAttachMenuOpen(false);
+  };
+
   return (
     <main className="chat-workspace">
       {corsNotice && (
@@ -148,13 +148,9 @@ export default function ChatStage({
       <div id="chat-messages" className="chat-messages" aria-live="polite">
         {messages.length === 0 ? (
           <section className="welcome-box">
-            <pre ref={asciiRef} className="welcome-ascii" aria-label="Logo ASCII Lontar">
-              {LONTAR_ASCII_ROWS.map((row, i) => (
-                <span key={i} className="welcome-ascii-row">
-                  {row}
-                </span>
-              ))}
-            </pre>
+            <div className="welcome-brand-emblem">
+              <LontarLogo size={42} />
+            </div>
             <h1>{tr(language, 'welcomeTitle')}</h1>
             <p>{tr(language, 'welcomeDesc')}</p>
             <div className="welcome-actions">
@@ -172,13 +168,6 @@ export default function ChatStage({
                 onClick={() => onOpenSyncModal('providers')}
               >
                 {tr(language, 'btnConfigApi')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => onOpenSyncModal('prefs')}
-              >
-                {tr(language, 'tabPrefs')}
               </button>
             </div>
           </section>
@@ -277,22 +266,70 @@ export default function ChatStage({
             className="sr-only"
             multiple
             accept={FILE_ACCEPT}
-            onChange={(e) => {
-              const files = Array.from(e.target.files || []);
-              if (files.length) onAttachFiles(files);
-              e.target.value = '';
-            }}
+            onChange={handleFilesSelected}
+          />
+          <input
+            ref={galleryInputRef}
+            type="file"
+            className="sr-only"
+            multiple
+            accept="image/*"
+            onChange={handleFilesSelected}
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            className="sr-only"
+            accept="image/*"
+            capture="environment"
+            onChange={handleFilesSelected}
           />
 
-          <button
-            type="button"
-            id="btn-attach-file"
-            className="btn btn-ghost"
-            title={tr(language, 'attachAria')}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            + {tr(language, 'btnPickFile').split(' ')[0]}
-          </button>
+          <div ref={attachMenuWrapRef} className="attach-menu-wrap">
+            {attachMenuOpen && (
+              <div className="attach-popover" role="menu" aria-label="Sumber lampiran">
+                <button
+                  type="button"
+                  className="attach-popover-item"
+                  role="menuitem"
+                  onClick={() => cameraInputRef.current?.click()}
+                >
+                  Kamera
+                </button>
+                <button
+                  type="button"
+                  className="attach-popover-item"
+                  role="menuitem"
+                  onClick={() => galleryInputRef.current?.click()}
+                >
+                  Galeri / Foto
+                </button>
+                <button
+                  type="button"
+                  className="attach-popover-item"
+                  role="menuitem"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  File / Dokumen
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              id="btn-attach-file"
+              className="btn btn-icon attach-plus-btn"
+              aria-expanded={attachMenuOpen}
+              aria-label={tr(language, 'attachAria')}
+              title={tr(language, 'attachAria')}
+              onClick={() => setAttachMenuOpen((v) => !v)}
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+          </div>
 
           <label htmlFor="input-prompt" className="sr-only">
             Masukkan pesan prompt
@@ -319,19 +356,28 @@ export default function ChatStage({
             <button
               type="button"
               id="btn-stop"
-              className="btn btn-danger-outline"
+              className="btn-send-arrow btn-send-stop"
+              aria-label={tr(language, 'stopBtn')}
+              title={tr(language, 'stopBtn')}
               onClick={onStopGeneration}
             >
-              {tr(language, 'stopBtn')}
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="2.5" />
+              </svg>
             </button>
           ) : (
             <motion.button
               type="submit"
               id="btn-send"
-              className="btn btn-primary"
-              whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+              className="btn-send-arrow"
+              aria-label={tr(language, 'sendBtn')}
+              title={tr(language, 'sendBtn')}
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
             >
-              {tr(language, 'sendBtn')}
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <line x1="12" y1="19" x2="12" y2="5" />
+                <polyline points="5 12 12 5 19 12" />
+              </svg>
             </motion.button>
           )}
         </form>

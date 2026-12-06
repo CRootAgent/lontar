@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { tr } from '../core/i18n';
+import { BUILTIN_DEFAULTS, canonicalProviderName } from '../core/storage';
+import { checkBrowserCorsSupport } from '../core/providers';
+import { LANGUAGES, normalizeLanguageCode, tr } from '../core/i18n';
+import LontarLogo from './LontarLogo';
 
 export default function SessionSidebar({
+  config,
+  activeModelId,
   sessions,
   activeSessionId,
   defaultProvider,
@@ -9,18 +14,21 @@ export default function SessionSidebar({
   corsSupported,
   autoFailover,
   language = 'id',
-  mobileOpen,
-  isBusy,
+  sidebarOpen,
   onSelectSession,
+  onNewSession,
   onRenameSession,
   onDeleteSession,
   onExportSession,
-  onCompactSession,
+  onSelectProviderModel,
+  onSelectLanguage,
+  onOpenConfig,
   onOpenLegal,
-  onCloseMobile,
+  onCloseSidebar,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const lang = normalizeLanguageCode(language);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(searchQuery), 180);
@@ -39,11 +47,24 @@ export default function SessionSidebar({
     });
   }, [sessions, debouncedQuery]);
 
-  const activeSession = sessions.find((s) => s.id === activeSessionId);
-  const canCompact = (activeSession?.messages || []).filter((m) => !m.isError).length > 4;
+  const activeProv = canonicalProviderName(config.default_provider);
+  const currentSelectValue = `${activeProv}::${activeModelId}`;
+  const customList = Object.values(config.custom_providers || {});
+  const syncedEntries = Object.entries(config.synced_models || {});
+
+  const knownOptionValues = new Set([
+    ...(config.recent_models || []).map((r) => `${r.provider_id}::${r.model_id}`),
+    ...Object.values(BUILTIN_DEFAULTS).map(
+      (def) => `${def.id}::${config.providers[def.id]?.model || def.model}`
+    ),
+    ...customList.map((cp) => `${cp.name}::${cp.model}`),
+    ...syncedEntries.flatMap(([pid, models]) =>
+      (Array.isArray(models) ? models : []).map((m) => `${canonicalProviderName(pid)}::${m}`)
+    ),
+  ]);
 
   const handleRenameClick = (sess) => {
-    const next = window.prompt(tr(language, 'renamePrompt'), sess.name || '');
+    const next = window.prompt(tr(lang, 'renamePrompt'), sess.name || '');
     if (next && next.trim()) {
       onRenameSession(sess.id, next.trim());
     }
@@ -51,42 +72,68 @@ export default function SessionSidebar({
 
   return (
     <>
-      {mobileOpen && (
+      {sidebarOpen && (
         <div
           id="sidebar-backdrop"
-          className="drawer-backdrop"
+          className="drawer-backdrop mobile-backdrop-only"
           aria-hidden="true"
-          onClick={onCloseMobile}
+          onClick={onCloseSidebar}
         />
       )}
 
       <aside
         id="sidebar-drawer"
-        className={`sidebar ${mobileOpen ? 'open' : ''}`}
-        aria-label={tr(language, 'sessions')}
+        className={`sidebar ${sidebarOpen ? 'open' : 'collapsed'}`}
+        aria-label={tr(lang, 'sessions')}
+        aria-hidden={!sidebarOpen}
       >
         <div className="sidebar-header">
-          <span className="sidebar-title">{tr(language, 'sessions')}</span>
+          <span className="sidebar-brand">
+            <LontarLogo size={18} />
+            <span className="sidebar-title">{tr(lang, 'sessions')}</span>
+          </span>
+          <div className="sidebar-header-actions">
+            <button
+              type="button"
+              id="btn-export-session"
+              className="btn btn-ghost"
+              onClick={onExportSession}
+            >
+              {tr(lang, 'exportMd')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-label="Tutup sidebar"
+              onClick={onCloseSidebar}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div className="sidebar-top-cta">
           <button
             type="button"
-            id="btn-export-session"
-            className="btn btn-ghost"
-            onClick={onExportSession}
+            id="btn-new-session"
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            onClick={onNewSession}
           >
-            {tr(language, 'exportMd')}
+            {tr(lang, 'newSession')}
           </button>
         </div>
 
         {sessions.length > 1 && (
           <div className="sidebar-search-wrap">
             <label htmlFor="session-search-input" className="sr-only">
-              {tr(language, 'searchSessions')}
+              {tr(lang, 'searchSessions')}
             </label>
             <input
               id="session-search-input"
               type="search"
               className="form-control session-search-input"
-              placeholder={tr(language, 'searchSessions')}
+              placeholder={tr(lang, 'searchSessions')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -96,7 +143,7 @@ export default function SessionSidebar({
         <div id="session-list" className="session-list">
           {filteredSessions.length === 0 ? (
             <p className="field-help" style={{ padding: '0.5rem' }}>
-              {tr(language, 'emptySessionSearch')}
+              {tr(lang, 'emptySessionSearch')}
             </p>
           ) : (
             filteredSessions.map((sess) => {
@@ -125,8 +172,8 @@ export default function SessionSidebar({
                   <button
                     type="button"
                     className="session-del-btn"
-                    title={tr(language, 'deleteConfirm')}
-                    aria-label={`${tr(language, 'deleteConfirm')} ${sess.name || 'sesi'}`}
+                    title={tr(lang, 'deleteConfirm')}
+                    aria-label={`${tr(lang, 'deleteConfirm')} ${sess.name || 'sesi'}`}
                     onClick={() => onDeleteSession(sess.id)}
                   >
                     ×
@@ -138,26 +185,113 @@ export default function SessionSidebar({
         </div>
 
         <div className="sidebar-footer">
-          {canCompact && (
+          <div className="sidebar-control-group">
+            <label htmlFor="select-active-model" className="sidebar-control-label">
+              Model &amp; Provider
+            </label>
+            <select
+              id="select-active-model"
+              className="form-control sidebar-select"
+              value={currentSelectValue}
+              onChange={(e) => {
+                const [prov, ...rest] = e.target.value.split('::');
+                onSelectProviderModel(prov, rest.join('::'));
+              }}
+            >
+              {!knownOptionValues.has(currentSelectValue) && (
+                <option value={currentSelectValue}>
+                  {activeProv}: {activeModelId}
+                </option>
+              )}
+
+              {config.recent_models.length > 0 && (
+                <optgroup label="Recent Models">
+                  {config.recent_models.map((item) => (
+                    <option
+                      key={`recent::${item.provider_id}::${item.model_id}`}
+                      value={`${item.provider_id}::${item.model_id}`}
+                    >
+                      {item.model_id} [{item.provider_id}]
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+
+              <optgroup label="Provider Bawaan">
+                {Object.values(BUILTIN_DEFAULTS).map((def) => {
+                  const curModel = config.providers[def.id]?.model || def.model;
+                  const hasKey = Boolean(config.providers[def.id]?.api_key);
+                  const cors = checkBrowserCorsSupport(def.id, config.providers[def.id]?.base_url);
+                  const statusTxt = !cors.supported
+                    ? cors.badge
+                    : hasKey
+                      ? 'Terhubung'
+                      : 'Belum diset';
+                  return (
+                    <option key={def.id} value={`${def.id}::${curModel}`}>
+                      {def.id}: {curModel} ({statusTxt})
+                    </option>
+                  );
+                })}
+              </optgroup>
+
+              {syncedEntries.some(([, models]) => Array.isArray(models) && models.length > 0) && (
+                <optgroup label="Model Tersinkron (/models)">
+                  {syncedEntries.flatMap(([pid, models]) => {
+                    const canon = canonicalProviderName(pid);
+                    return (Array.isArray(models) ? models : []).map((m) => (
+                      <option key={`sync::${canon}::${m}`} value={`${canon}::${m}`}>
+                        {canon}: {m}
+                      </option>
+                    ));
+                  })}
+                </optgroup>
+              )}
+
+              {customList.length > 0 && (
+                <optgroup label="Endpoint Kustom">
+                  {customList.map((cp) => (
+                    <option key={cp.name} value={`${cp.name}::${cp.model}`}>
+                      {cp.name}: {cp.model}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+
+          <div className="sidebar-control-row">
+            <select
+              id="select-ui-language"
+              className="form-control sidebar-lang-select"
+              aria-label={tr(lang, 'langHeading')}
+              value={lang}
+              onChange={(e) => onSelectLanguage(e.target.value)}
+            >
+              {LANGUAGES.map((entry) => (
+                <option key={entry.code} value={entry.code}>
+                  {entry.code.toUpperCase()} · {entry.nativeName}
+                </option>
+              ))}
+            </select>
+
             <button
               type="button"
-              id="btn-compact-session"
-              className="btn btn-outline btn-compact"
-              disabled={isBusy}
-              onClick={onCompactSession}
+              id="btn-sidebar-import"
+              className="btn btn-outline sidebar-sync-btn"
+              onClick={() => onOpenConfig('sync')}
             >
-              {tr(language, 'compactBtn')} (/compact)
+              Impor lontar1.
             </button>
-          )}
+          </div>
+
           <span
             id="cors-status-badge"
             className={`status-pill ${corsSupported ? '' : 'warning'}`}
           >
-            {statusLabel}
+            {statusLabel} · Failover: {autoFailover ? 'ON' : 'OFF'}
           </span>
-          <span className="field-help mono-sm">
-            Failover: {autoFailover ? 'ON' : 'OFF'}
-          </span>
+
           <button
             type="button"
             id="btn-open-legal"

@@ -314,13 +314,101 @@ pre,
   position: relative;
 }
 
+.btn-icon {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0.45rem;
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  border-color: var(--color-control-border);
+  border-radius: var(--radius-sm);
+}
+
+@media (hover: hover) {
+  .btn-icon:hover:not(:disabled) {
+    background-color: var(--color-paper-3);
+    border-color: var(--color-accent);
+  }
+}
+
+.mode-compact-btn {
+  min-height: 38px;
+  padding: 0.3rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
 .sidebar {
-  width: 268px;
+  width: 288px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background-color: var(--color-paper-2);
   border-right: 1px solid var(--color-rule);
+  transition: width var(--dur-ui) var(--ease-out), opacity var(--dur-micro) var(--ease-out);
+  overflow: hidden;
+}
+
+.sidebar.collapsed {
+  width: 0;
+  border-right: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sidebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sidebar-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.sidebar-top-cta {
+  padding: 0.65rem 0.75rem 0.25rem;
+}
+
+.sidebar-control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.sidebar-control-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sidebar-select {
+  width: 100%;
+  min-height: 40px;
+  font-size: var(--text-xs);
+}
+
+.sidebar-control-row {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.sidebar-lang-select {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0.35rem 0.5rem;
+  font-size: var(--text-xs);
+}
+
+.sidebar-sync-btn {
+  min-height: 38px;
+  padding: 0.35rem 0.65rem;
+  font-size: var(--text-xs);
 }
 
 .sidebar-header {
@@ -882,6 +970,165 @@ pre,
   gap: 0.55rem;
 }
 
+.attach-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.attach-plus-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  color: var(--color-accent);
+}
+
+.attach-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  min-width: 186px;
+  padding: 0.4rem;
+  background-color: var(--color-paper-2);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  z-index: 60;
+}
+
+.attach-popover-item {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.45rem 0.75rem;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+@media (hover: hover) {
+  .attach-popover-item:hover {
+    background-color: var(--color-paper-3);
+    color: var(--color-accent);
+  }
+}
+
+.btn-send-arrow {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: none;
+  background-color: var(--color-accent);
+  color: var(--color-accent-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+}
+
+.btn-send-stop {
+  background-color: var(--color-plan);
+  color: var(--color-accent-ink);
+}
+
+@media (hover: hover) {
+  .btn-send-arrow:hover:not(:disabled) {
+    background-color: var(--color-accent-hover);
+  }
+}
+
+.welcome-brand-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  background-color: var(--color-paper);
+  border: 1px solid var(--color-control-border);
+}
+
+/* First-Run Setup Onboarding */
+.setup-screen {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.25rem;
+  background-color: var(--color-paper);
+}
+
+.setup-topbar {
+  width: min(100%, 720px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.setup-card {
+  width: min(100%, 560px);
+  margin: auto 0;
+  padding: 1.75rem;
+  background-color: var(--color-paper-2);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
+}
+
+.setup-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.6rem;
+  margin-bottom: 1.25rem;
+}
+
+.setup-hero h1 {
+  font-size: clamp(1.3rem, 2.5vw, 1.65rem);
+}
+
+.setup-desc {
+  font-size: var(--text-sm);
+  color: var(--color-ink-2);
+}
+
+.setup-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.setup-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.setup-file-row > button {
+  flex: 1;
+}
+
+.setup-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
+}
+
+.setup-cta {
+  width: 100%;
+  min-height: 48px;
+}
+
 .chat-textarea {
   flex: 1;
   min-height: 46px;
@@ -1095,18 +1342,17 @@ pre,
   z-index: 95;
 }
 
+.mobile-backdrop-only {
+  display: none;
+}
+
 @media (max-width: 820px) {
-  .mobile-only {
-    display: inline-flex;
+  .mobile-backdrop-only {
+    display: block;
   }
 
   .app-header {
     padding: 0.65rem 0.85rem;
-  }
-
-  .header-controls {
-    width: 100%;
-    min-width: 0;
   }
 
   .sidebar {
@@ -1114,21 +1360,22 @@ pre,
     top: 0;
     bottom: 0;
     left: 0;
+    width: min(85vw, 300px);
     z-index: 100;
     transform: translateX(-100%);
     transition: transform var(--dur-ui) var(--ease-out);
   }
 
-  .sidebar.open {
-    transform: translateX(0);
+  .sidebar.collapsed {
+    width: min(85vw, 300px);
+    opacity: 1;
+    pointer-events: none;
+    transform: translateX(-100%);
   }
 
-  .model-select {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    flex: 1 1 100%;
-    text-overflow: ellipsis;
+  .sidebar.open {
+    transform: translateX(0);
+    pointer-events: auto;
   }
 
   .welcome-box {
@@ -1137,12 +1384,11 @@ pre,
   }
 
   .chat-form {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .chat-textarea {
-    min-width: 100%;
-    order: -1;
+    min-width: 0;
   }
 }
 

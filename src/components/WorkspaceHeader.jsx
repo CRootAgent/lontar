@@ -1,7 +1,6 @@
 import { motion, useReducedMotion } from 'motion/react';
-import { BUILTIN_DEFAULTS, canonicalProviderName } from '../core/storage';
-import { checkBrowserCorsSupport } from '../core/providers';
-import { LANGUAGES, normalizeLanguageCode, tr } from '../core/i18n';
+import { normalizeLanguageCode, tr } from '../core/i18n';
+import LontarLogo from './LontarLogo';
 
 const MODES = [
   { id: 'build', label: 'Build' },
@@ -11,33 +10,16 @@ const MODES = [
 
 export default function WorkspaceHeader({
   config,
-  activeModelId,
-  mobileSidebarOpen,
+  sidebarOpen,
+  isBusy,
+  canCompact,
   onToggleSidebar,
   onSelectMode,
-  onSelectProviderModel,
-  onSelectLanguage,
+  onCompactSession,
   onOpenConfig,
-  onNewSession,
 }) {
   const prefersReducedMotion = useReducedMotion();
   const lang = normalizeLanguageCode(config.language);
-  const activeProv = canonicalProviderName(config.default_provider);
-  const currentSelectValue = `${activeProv}::${activeModelId}`;
-
-  const customList = Object.values(config.custom_providers || {});
-  const syncedEntries = Object.entries(config.synced_models || {});
-
-  const knownOptionValues = new Set([
-    ...(config.recent_models || []).map((r) => `${r.provider_id}::${r.model_id}`),
-    ...Object.values(BUILTIN_DEFAULTS).map(
-      (def) => `${def.id}::${config.providers[def.id]?.model || def.model}`
-    ),
-    ...customList.map((cp) => `${cp.name}::${cp.model}`),
-    ...syncedEntries.flatMap(([pid, models]) =>
-      (Array.isArray(models) ? models : []).map((m) => `${canonicalProviderName(pid)}::${m}`)
-    ),
-  ]);
 
   return (
     <header className="app-header">
@@ -45,12 +27,18 @@ export default function WorkspaceHeader({
         <button
           type="button"
           id="btn-toggle-sidebar"
-          className="btn btn-outline mobile-only"
-          aria-expanded={mobileSidebarOpen}
+          className="btn btn-icon"
+          aria-expanded={sidebarOpen}
           aria-controls="sidebar-drawer"
+          aria-label={sidebarOpen ? 'Tutup sidebar sesi' : 'Buka sidebar sesi'}
+          title={sidebarOpen ? 'Tutup sidebar sesi' : 'Buka sidebar sesi'}
           onClick={onToggleSidebar}
         >
-          {mobileSidebarOpen ? 'Tutup' : tr(lang, 'sessions')}
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="17" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
         </button>
 
         <a
@@ -60,16 +48,12 @@ export default function WorkspaceHeader({
           className="brand-row"
           aria-label="Lontar Landing Page"
         >
-          <span className="brand-mark" aria-hidden="true">
-            L&gt;
-          </span>
-          <span>
-            <span className="app-name">Lontar Web</span>
-            <span className="app-sub">{tr(lang, 'brandSub')}</span>
-          </span>
+          <LontarLogo size={24} />
+          <span className="app-name">Lontar Web</span>
         </a>
       </div>
 
+      {/* Minimal Topbar Controls: Mode Build/Plan/Study + Ringkas ONLY */}
       <div className="header-controls">
         <div className="mode-group" role="group" aria-label="Mode kerja Lontar">
           {MODES.map((m) => {
@@ -98,117 +82,28 @@ export default function WorkspaceHeader({
           })}
         </div>
 
-        <label htmlFor="select-active-model" className="sr-only">
-          Pilih Model dan Provider Aktif
-        </label>
-        <select
-          id="select-active-model"
-          className="model-select"
-          title="Pilih model aktif"
-          value={currentSelectValue}
-          onChange={(e) => {
-            const [prov, ...rest] = e.target.value.split('::');
-            onSelectProviderModel(prov, rest.join('::'));
-          }}
+        <button
+          type="button"
+          id="btn-topbar-compact"
+          className="btn btn-outline mode-compact-btn"
+          disabled={isBusy || !canCompact}
+          title={canCompact ? 'Ringkas percakapan (/compact)' : 'Minimal 5 pesan untuk meringkas'}
+          onClick={onCompactSession}
         >
-          {!knownOptionValues.has(currentSelectValue) && (
-            <option value={currentSelectValue}>
-              {activeProv}: {activeModelId}
-            </option>
-          )}
-
-          {config.recent_models.length > 0 && (
-            <optgroup label="Recent Models">
-              {config.recent_models.map((item) => {
-                const cors = checkBrowserCorsSupport(
-                  item.provider_id,
-                  config.custom_providers[item.provider_id]?.base_url ||
-                    config.providers[item.provider_id]?.base_url
-                );
-                return (
-                  <option
-                    key={`recent::${item.provider_id}::${item.model_id}`}
-                    value={`${item.provider_id}::${item.model_id}`}
-                  >
-                    {cors.supported
-                      ? `${item.model_id} [${item.provider_id}]`
-                      : `${item.model_id} [${item.provider_id} - ${cors.badge}]`}
-                  </option>
-                );
-              })}
-            </optgroup>
-          )}
-
-          <optgroup label="Provider Bawaan">
-            {Object.values(BUILTIN_DEFAULTS).map((def) => {
-              const curModel = config.providers[def.id]?.model || def.model;
-              const hasKey = Boolean(config.providers[def.id]?.api_key);
-              const cors = checkBrowserCorsSupport(def.id, config.providers[def.id]?.base_url);
-              const statusTxt = !cors.supported
-                ? cors.badge
-                : hasKey
-                  ? 'Terhubung'
-                  : 'Belum diset';
-              return (
-                <option key={def.id} value={`${def.id}::${curModel}`}>
-                  {def.id}: {curModel} ({statusTxt})
-                </option>
-              );
-            })}
-          </optgroup>
-
-          {syncedEntries.some(([, models]) => Array.isArray(models) && models.length > 0) && (
-            <optgroup label="Model Tersinkron (/models)">
-              {syncedEntries.flatMap(([pid, models]) => {
-                const canon = canonicalProviderName(pid);
-                return (Array.isArray(models) ? models : []).map((m) => (
-                  <option key={`sync::${canon}::${m}`} value={`${canon}::${m}`}>
-                    {canon}: {m}
-                  </option>
-                ));
-              })}
-            </optgroup>
-          )}
-
-          {customList.length > 0 && (
-            <optgroup label="Endpoint Kustom">
-              {customList.map((cp) => (
-                <option key={cp.name} value={`${cp.name}::${cp.model}`}>
-                  {cp.name}: {cp.model}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-
-        <label htmlFor="select-ui-language" className="sr-only">
-          {tr(lang, 'langHeading')}
-        </label>
-        <select
-          id="select-ui-language"
-          className="lang-select"
-          aria-label={tr(lang, 'langHeading')}
-          value={lang}
-          onChange={(e) => onSelectLanguage(e.target.value)}
-        >
-          {LANGUAGES.map((entry) => (
-            <option key={entry.code} value={entry.code}>
-              {entry.code.toUpperCase()} · {entry.nativeName}
-            </option>
-          ))}
-        </select>
+          Ringkas
+        </button>
 
         <button
           type="button"
           id="btn-toggle-config"
-          className="btn btn-outline"
+          className="btn btn-icon"
+          aria-label={tr(lang, 'settings')}
+          title={tr(lang, 'settings')}
           onClick={onOpenConfig}
         >
-          {tr(lang, 'settings')}
-        </button>
-
-        <button type="button" id="btn-new-session" className="btn btn-primary" onClick={onNewSession}>
-          {tr(lang, 'newSession')}
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
+            <path d="M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94s-0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35c-0.59,0.24 -1.13,0.57 -1.62,0.94L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z" />
+          </svg>
         </button>
       </div>
     </header>
