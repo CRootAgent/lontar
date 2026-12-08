@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BUILTIN_DEFAULTS,
+  exportSessionsBackupJson,
   isRegisteredProvider,
   loadWebConfig,
+  mergeRestoredSessions,
   mergeSyncedModels,
   normalizeWebConfig,
+  parseSessionsBackupJson,
   recordRecentModel,
   removeCustomProvider,
   resolveProviderEndpointUrl,
@@ -136,4 +139,42 @@ test('removing custom provider purges its synced, recent, and hidden models and 
   assert.equal(legacyOrphaned.synced_models['deleted-ep'], undefined);
   assert.deepEqual(legacyOrphaned.recent_models, []);
   assert.equal(legacyOrphaned.default_provider, 'groq');
+});
+
+test('persists custom system_prompt/temperature and round-trips JSON session backup', () => {
+  const cfg = normalizeWebConfig({
+    system_prompt: '  Jawab ringkas dalam poin teknis.  ',
+    temperature: 0.45,
+  });
+  assert.equal(cfg.system_prompt, 'Jawab ringkas dalam poin teknis.');
+  assert.equal(cfg.temperature, 0.45);
+  assert.equal(normalizeWebConfig({ temperature: 9.9 }).temperature, null);
+
+  const backupJson = exportSessionsBackupJson([
+    {
+      id: 's-1',
+      name: 'Arsitektur Rust',
+      provider: 'groq',
+      pinned: true,
+      createdAt: '2026-12-08T10:00:00Z',
+      messages: [
+        { id: 'm1', role: 'user', content: 'Halo' },
+        { id: 'm2', role: 'assistant', content: 'Halo juga!' },
+      ],
+    },
+  ]);
+  const parsed = parseSessionsBackupJson(backupJson);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].pinned, true);
+  assert.equal(parsed[0].messages.length, 2);
+
+  const merged = mergeRestoredSessions(
+    [{ id: 's-2', name: 'Existing', pinned: false, messages: [] }],
+    parsed
+  );
+  assert.deepEqual(
+    merged.map((s) => s.id),
+    ['s-1', 's-2']
+  );
+  assert.throws(() => parseSessionsBackupJson('{not json}'));
 });

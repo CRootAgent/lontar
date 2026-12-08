@@ -45,10 +45,11 @@ export function checkBrowserCorsSupport(
   return { supported: true, badge: 'Siap Browser', reason: '' };
 }
 
-export function buildSystemPrompt(mode = 'build', language = 'id') {
+export function buildSystemPrompt(mode = 'build', language = 'id', customSystemPrompt = '') {
   const base = MODE_SYSTEM_PROMPTS[mode] || MODE_SYSTEM_PROMPTS.build;
   const directive = getAiReplyDirective(normalizeLanguageCode(language));
-  return `${base}\n${directive}`;
+  const extra = String(customSystemPrompt || '').trim();
+  return extra ? `${base}\n${directive}\n\nInstruksi Tambahan Pengguna:\n${extra}` : `${base}\n${directive}`;
 }
 
 export function splitThinkingAndContent(rawText) {
@@ -388,7 +389,13 @@ export async function sendProviderChatDetailed({
     throw new Error(corsCheck.reason);
   }
 
-  const systemPrompt = buildSystemPrompt(mode, language);
+  const systemPrompt = buildSystemPrompt(mode, language, config?.system_prompt || '');
+  const temperature =
+    config?.temperature !== null &&
+    config?.temperature !== undefined &&
+    Number.isFinite(Number(config.temperature))
+      ? Number(config.temperature)
+      : null;
   const imageAtts = attachments.filter((a) => a.kind === 'image');
   const audioAtts = attachments.filter((a) => a.kind === 'audio');
   const videoAtts = attachments.filter((a) => a.kind === 'video');
@@ -438,16 +445,21 @@ export async function sendProviderChatDetailed({
         };
       });
 
+      const geminiBody = {
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents,
+      };
+      if (temperature !== null) {
+        geminiBody.generationConfig = { temperature };
+      }
+
       const res = await fetchImpl(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
         },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents,
-        }),
+        body: JSON.stringify(geminiBody),
         signal: activeSignal,
       });
 
@@ -545,6 +557,7 @@ export async function sendProviderChatDetailed({
         system: systemPrompt,
         messages: apiMessages,
       };
+      if (temperature !== null) payloadBody.temperature = Math.min(1, Math.max(0, temperature));
       if (wantStream) payloadBody.stream = true;
 
       const res = await fetchImpl(url, {
@@ -679,6 +692,7 @@ export async function sendProviderChatDetailed({
     ];
 
     const payloadBody = { model: activeModel, messages: apiMessages };
+    if (temperature !== null) payloadBody.temperature = temperature;
     if (wantStream) payloadBody.stream = true;
 
     const res = await fetchImpl(url, {

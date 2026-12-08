@@ -116,6 +116,8 @@ export function createEmptyWebConfig() {
     hidden_models: [],
     language: 'id',
     auto_failover: true,
+    system_prompt: '',
+    temperature: null,
   };
 }
 
@@ -283,6 +285,15 @@ export function normalizeWebConfig(raw) {
   if (typeof raw.auto_failover === 'boolean') {
     cfg.auto_failover = raw.auto_failover;
   }
+  if (typeof raw.system_prompt === 'string') {
+    cfg.system_prompt = raw.system_prompt.trim().slice(0, 8000);
+  }
+  if (raw.temperature !== null && raw.temperature !== undefined && raw.temperature !== '') {
+    const t = Number(raw.temperature);
+    if (Number.isFinite(t) && t >= 0 && t <= 2) {
+      cfg.temperature = Math.round(t * 100) / 100;
+    }
+  }
 
   return cfg;
 }
@@ -363,4 +374,65 @@ export function sortSessionsWithPins(sessions = []) {
     else unpinned.push(s);
   }
   return [...pinned, ...unpinned];
+}
+
+export function exportSessionsBackupJson(sessions = []) {
+  return JSON.stringify(
+    {
+      format: 'lontar-sessions-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      sessions: Array.isArray(sessions) ? sessions : [],
+    },
+    null,
+    2
+  );
+}
+
+export function parseSessionsBackupJson(rawText) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(rawText || ''));
+  } catch {
+    throw new Error('Berkas cadangan sesi bukan JSON yang valid.');
+  }
+  const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.sessions) ? parsed.sessions : null;
+  if (!list) {
+    throw new Error('Format cadangan sesi Lontar tidak dikenali.');
+  }
+  const cleaned = list
+    .filter((s) => s && typeof s === 'object' && Array.isArray(s.messages))
+    .map((s, idx) => ({
+      id: String(s.id || `sess_imp_${Date.now().toString(36)}_${idx}`),
+      name: String(s.name || 'Sesi Dipulihkan').slice(0, 120),
+      provider: canonicalProviderName(s.provider) || 'groq',
+      pinned: Boolean(s.pinned),
+      createdAt: String(s.createdAt || new Date().toISOString()),
+      messages: s.messages
+        .filter((m) => m && typeof m === 'object' && typeof m.content === 'string')
+        .map((m, mIdx) => ({
+          ...m,
+          id: String(m.id || `msg_imp_${idx}_${mIdx}`),
+          role: m.role === 'assistant' ? 'assistant' : 'user',
+        })),
+    }));
+  if (cleaned.length === 0) {
+    throw new Error('Tidak ditemukan sesi yang valid di dalam berkas cadangan.');
+  }
+  return cleaned;
+}
+
+export function mergeRestoredSessions(existing = [], restored = []) {
+  const byId = new Map();
+  for (const s of Array.isArray(existing) ? existing : []) {
+    if (s?.id) byId.set(s.id, s);
+  }
+  for (const s of Array.isArray(restored) ? restored : []) {
+    if (!s?.id) continue;
+    const prev = byId.get(s.id);
+    if (!prev || (s.messages?.length || 0) >= (prev.messages?.length || 0)) {
+      byId.set(s.id, s);
+    }
+  }
+  return sortSessionsWithPins(Array.from(byId.values()));
 }

@@ -1,7 +1,7 @@
 {
   "name": "lontar-web",
   "private": true,
-  "version": "3.3.0",
+  "version": "4.0.0",
   "author": "Ahmad Zakky Nurfauzan (NPM 714250028) & Izat Ibrahimovic Irawan (NPM 714250024)",
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "katex": "^0.19.1",
     "mermaid": "^12.4.1",
     "motion": "^12.6.0",
+    "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

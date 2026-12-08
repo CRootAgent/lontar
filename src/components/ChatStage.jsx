@@ -35,6 +35,31 @@ const FILE_ACCEPT =
 
 const WINDOW_STEP = 50;
 
+const SPEECH_LOCALE_MAP = {
+  id: 'id-ID',
+  en: 'en-US',
+  zh: 'zh-CN',
+  es: 'es-ES',
+  hi: 'hi-IN',
+  ar: 'ar-SA',
+  pt: 'pt-BR',
+  ru: 'ru-RU',
+  ja: 'ja-JP',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  ko: 'ko-KR',
+};
+
+function stripMarkdownForSpeech(raw) {
+  return String(raw || '')
+    .replace(/```[\s\S]*?```/g, ' blok kode ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[#*_>~|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const MessageRow = memo(function MessageRow({
   msg,
   language,
@@ -43,6 +68,8 @@ const MessageRow = memo(function MessageRow({
   onEdit,
   onRegenerate,
   onDelete,
+  onToggleSpeak,
+  isSpeaking,
   isCopied,
 }) {
   const durationLabel =
@@ -117,6 +144,15 @@ const MessageRow = memo(function MessageRow({
               {msg.isError ? tr(language, 'retryBtn') : tr(language, 'regenerateBtn')}
             </button>
           )}
+          {msg.role === 'assistant' && onToggleSpeak && (
+            <button
+              type="button"
+              className={`msg-action-btn ${isSpeaking ? 'speaking' : ''}`}
+              onClick={onToggleSpeak}
+            >
+              {isSpeaking ? tr(language, 'stopSpeakBtn') : tr(language, 'speakBtn')}
+            </button>
+          )}
           <button type="button" className="msg-copy-btn" onClick={onCopy}>
             {isCopied ? tr(language, 'copiedBtn') : tr(language, 'copyBtn')}
           </button>
@@ -177,9 +213,87 @@ export default function ChatStage({
   const pinnedToBottomRef = useRef(true);
   const prefersReducedMotion = useReducedMotion();
   const [copiedMsgKey, setCopiedMsgKey] = useState('');
+  const [speakingMsgKey, setSpeakingMsgKey] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef(null);
   const [visibleCount, setVisibleCount] = useState(WINDOW_STEP);
   const [isDragOver, setIsDragOver] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+
+  const canVoiceInput =
+    typeof window !== 'undefined' &&
+    Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const canSpeak =
+    typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined';
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const handleToggleVoiceInput = () => {
+    if (!canVoiceInput) return;
+    if (isListening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setIsListening(false);
+      return;
+    }
+    const RecCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!RecCtor) return;
+    const rec = new RecCtor();
+    rec.lang = SPEECH_LOCALE_MAP[language] || 'id-ID';
+    rec.interimResults = false;
+    rec.continuous = false;
+    rec.onresult = (event) => {
+      const transcript = Array.from(event.results || [])
+        .map((r) => r[0]?.transcript || '')
+        .join(' ')
+        .trim();
+      if (transcript) {
+        onPromptChange((prev) => (prev ? `${prev.trimEnd()} ${transcript}` : transcript));
+      }
+    };
+    rec.onerror = () => setIsListening(false);
+    rec.onend = () => setIsListening(false);
+    recognitionRef.current = rec;
+    setIsListening(true);
+    try {
+      rec.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
+
+  const handleToggleSpeak = (msg, key) => {
+    if (!canSpeak) return;
+    const synth = window.speechSynthesis;
+    if (speakingMsgKey === key) {
+      synth.cancel();
+      setSpeakingMsgKey('');
+      return;
+    }
+    synth.cancel();
+    const spoken = stripMarkdownForSpeech(msg.content);
+    if (!spoken) return;
+    const utter = new SpeechSynthesisUtterance(spoken);
+    utter.lang = SPEECH_LOCALE_MAP[language] || 'id-ID';
+    utter.onend = () => setSpeakingMsgKey('');
+    utter.onerror = () => setSpeakingMsgKey('');
+    setSpeakingMsgKey(key);
+    synth.speak(utter);
+  };
 
   const messages = activeSession?.messages || [];
   useEffect(() => {
@@ -400,6 +514,12 @@ export default function ChatStage({
                         ? () => onRegenerateMessage(msg.id)
                         : undefined
                     }
+                    onToggleSpeak={
+                      msg.role === 'assistant' && !msg.isError && canSpeak
+                        ? () => handleToggleSpeak(msg, msgKey)
+                        : undefined
+                    }
+                    isSpeaking={speakingMsgKey === msgKey}
                     onDelete={
                       onDeleteMessage && msg.id ? () => onDeleteMessage(msg.id) : undefined
                     }
@@ -583,6 +703,24 @@ export default function ChatStage({
               }
             }}
           />
+
+          {canVoiceInput && !isBusy && (
+            <button
+              type="button"
+              id="btn-voice-input"
+              className={`btn btn-icon voice-mic-btn ${isListening ? 'listening' : ''}`}
+              aria-label={isListening ? tr(language, 'voiceStopAria') : tr(language, 'voiceStartAria')}
+              title={isListening ? tr(language, 'voiceStopAria') : tr(language, 'voiceStartAria')}
+              onClick={handleToggleVoiceInput}
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" y1="19" x2="12" y2="23" />
+                <line x1="8" y1="23" x2="16" y2="23" />
+              </svg>
+            </button>
+          )}
 
           {isBusy ? (
             <button

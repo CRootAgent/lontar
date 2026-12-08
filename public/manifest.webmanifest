@@ -1,0 +1,18 @@
+{
+  "name": "Lontar Web - Direct-Browser AI Workspace",
+  "short_name": "Lontar Web",
+  "description": "Ruang kerja AI multi-provider murni di peramban dengan sinkronisasi lontar1., KaTeX, Mermaid, dan lampiran multimodal.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111215",
+  "theme_color": "#111215",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

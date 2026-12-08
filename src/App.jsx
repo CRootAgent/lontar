@@ -15,8 +15,11 @@ import {
   CONFIG_V2_KEY,
   canonicalProviderName,
   createEmptyWebConfig,
+  exportSessionsBackupJson,
   loadWebConfig,
+  mergeRestoredSessions,
   normalizeWebConfig,
+  parseSessionsBackupJson,
   recordRecentModel,
   resolveProviderEndpointUrl,
   saveWebConfig,
@@ -421,6 +424,52 @@ export default function App() {
       setBusySessionId('');
       setBusyStatus('');
     }
+  };
+
+  const handleExportSessionsBackup = () => {
+    const json = exportSessionsBackupJson(sessionState.sessions);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lontar-sessions-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    crootToast(`Cadangan ${sessionState.sessions.length} sesi diunduh.`, 'success');
+  };
+
+  const handleRestoreSessionsBackup = (rawText) => {
+    try {
+      const parsed = parseSessionsBackupJson(rawText);
+      setSessionState((prev) => {
+        const merged = mergeRestoredSessions(prev.sessions, parsed);
+        return {
+          activeId: merged.some((s) => s.id === prev.activeId) ? prev.activeId : merged[0].id,
+          sessions: merged,
+        };
+      });
+      crootToast(`${parsed.length} sesi berhasil dipulihkan dari JSON.`, 'success');
+    } catch (err) {
+      crootToast(err.message, 'error');
+    }
+  };
+
+  const handleClearSessionsOnly = () => {
+    const freshId = `sess_${Date.now().toString(36)}`;
+    const freshSessions = [
+      {
+        id: freshId,
+        name: 'Sesi Baru',
+        provider: activeProvider,
+        pinned: false,
+        createdAt: new Date().toISOString(),
+        messages: [],
+      },
+    ];
+    setSessionState({ activeId: freshId, sessions: freshSessions });
+    setDraftsBySession({});
+    crootSetLocal(DRAFTS_KEY, null);
+    crootToast('Semua riwayat sesi dibersihkan. API key tetap aman tersimpan.', 'success');
   };
 
   const handleWipeAllBrowserData = () => {
@@ -869,6 +918,9 @@ export default function App() {
             crootSetLocal(CONFIG_LEGACY_KEY, null);
             crootToast('Seluruh API key lokal browser dibersihkan.', 'success');
           }}
+          onExportSessionsBackup={handleExportSessionsBackup}
+          onRestoreSessionsBackup={handleRestoreSessionsBackup}
+          onClearSessionsOnly={handleClearSessionsOnly}
           onNotify={(msg, kind) => crootToast(msg, kind)}
         />
         <LegalModal

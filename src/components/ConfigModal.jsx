@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   BUILTIN_DEFAULTS,
   canonicalProviderName,
@@ -38,6 +39,9 @@ export default function ConfigModal({
   onClose,
   onSaveConfig,
   onClearAllKeys,
+  onExportSessionsBackup,
+  onRestoreSessionsBackup,
+  onClearSessionsOnly,
   onNotify,
 }) {
   const [activeTab, setActiveTab] = useState(initialTab || 'sync');
@@ -46,9 +50,11 @@ export default function ConfigModal({
   // Sync tab states
   const [exportPin, setExportPin] = useState('');
   const [exportOutput, setExportOutput] = useState('');
+  const [exportQrDataUrl, setExportQrDataUrl] = useState('');
   const [importText, setImportText] = useState('');
   const [importPin, setImportPin] = useState('');
   const [replaceAll, setReplaceAll] = useState(false);
+  const [confirmClearSessions, setConfirmClearSessions] = useState(false);
 
   // Custom provider creation fields
   const [customId, setCustomId] = useState('');
@@ -93,6 +99,17 @@ export default function ConfigModal({
       const payload = exportPayloadFromConfig(latestConfig, 'web');
       const bundle = await encryptBundle(payload, exportPin);
       setExportOutput(bundle);
+      try {
+        const qrUrl = await QRCode.toDataURL(bundle, {
+          errorCorrectionLevel: 'L',
+          margin: 2,
+          width: 224,
+          color: { dark: '#111215', light: '#FAF7F2' },
+        });
+        setExportQrDataUrl(qrUrl);
+      } catch {
+        setExportQrDataUrl('');
+      }
 
       if (downloadFile) {
         const blob = new Blob([bundle], { type: 'text/plain;charset=utf-8' });
@@ -329,6 +346,20 @@ export default function ConfigModal({
                       readOnly
                       value={exportOutput}
                     />
+                    {exportQrDataUrl && (
+                      <div className="sync-qr-box">
+                        <img
+                          src={exportQrDataUrl}
+                          alt="QR Code paket lontar1."
+                          width="224"
+                          height="224"
+                          className="sync-qr-img"
+                        />
+                        <p className="field-help">
+                          Pindai QR ini dari kamera Lontar Android (Impor lontar1. → Scan QR) lalu masukkan PIN yang sama.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -747,6 +778,128 @@ export default function ConfigModal({
                 </label>
                 <p className="field-help">{tr(lang, 'failoverHelp')}</p>
               </div>
+
+              <div className="sync-card">
+                <h3>{tr(lang, 'systemPromptHeading')}</h3>
+                <div className="form-group">
+                  <label htmlFor="pref-system-prompt">Instruksi Sistem Tambahan (opsional)</label>
+                  <textarea
+                    id="pref-system-prompt"
+                    className="form-control"
+                    rows={3}
+                    placeholder={tr(lang, 'systemPromptPlaceholder')}
+                    value={draft.system_prompt || ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        system_prompt: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div className="form-group">
+                  <div className="temp-slider-head">
+                    <label htmlFor="pref-temperature">
+                      {tr(lang, 'temperatureLabel')}:{' '}
+                      <strong className="tabular">
+                        {draft.temperature === null || draft.temperature === undefined
+                          ? 'Default'
+                          : Number(draft.temperature).toFixed(2)}
+                      </strong>
+                    </label>
+                    {draft.temperature !== null && draft.temperature !== undefined && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => setDraft((prev) => ({ ...prev, temperature: null }))}
+                      >
+                        Reset Default
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="pref-temperature"
+                    type="range"
+                    min="0"
+                    max="2"
+                    step="0.05"
+                    value={draft.temperature ?? 0.7}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        temperature: Number(e.target.value),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="sync-card">
+                <h3>{tr(lang, 'backupHeading')}</h3>
+                <p className="field-help">
+                  Cadangkan atau pulihkan seluruh riwayat sesi obrolan dalam format JSON tanpa menyentuh API key Anda.
+                </p>
+                <div className="form-actions-inline" style={{ flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    id="btn-backup-sessions"
+                    className="btn btn-outline"
+                    onClick={() => onExportSessionsBackup?.()}
+                  >
+                    {tr(lang, 'backupDownloadBtn')}
+                  </button>
+                  <label htmlFor="input-restore-sessions" className="btn btn-outline">
+                    {tr(lang, 'backupRestoreBtn')}
+                    <input
+                      id="input-restore-sessions"
+                      type="file"
+                      accept=".json,application/json"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const text = await file.text();
+                          onRestoreSessionsBackup?.(text);
+                        } catch {
+                          onNotify('Gagal membaca berkas cadangan JSON.', 'error');
+                        }
+                      }}
+                    />
+                  </label>
+                  {!confirmClearSessions ? (
+                    <button
+                      type="button"
+                      id="btn-clear-sessions-only"
+                      className="btn btn-danger-outline"
+                      onClick={() => setConfirmClearSessions(true)}
+                    >
+                      {tr(lang, 'clearSessionsOnlyBtn')}
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => {
+                          onClearSessionsOnly?.();
+                          setConfirmClearSessions(false);
+                        }}
+                      >
+                        Ya, Hapus Sesi Saja
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => setConfirmClearSessions(false)}
+                      >
+                        Batal
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
             </section>
           )}
         </div>
@@ -759,6 +912,7 @@ export default function ConfigModal({
             onClick={() => {
               onClearAllKeys();
               setExportOutput('');
+              setExportQrDataUrl('');
             }}
           >
             Hapus Semua Kunci Lokal

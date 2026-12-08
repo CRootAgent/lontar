@@ -2,6 +2,15 @@
 
 Catatan perubahan resmi untuk klien web Lontar (`CRootAgent/lontar`).
 
+## v4.0
+
+### Fitur Baru (Wave 3: Ekosistem & Power User)
+- **QR Code Sinkronisasi `lontar1.`:** Saat mengekspor paket kunci di Pengaturan → Sinkronisasi, Lontar Web langsung menampilkan QR Code kontras tinggi yang dapat dipindai dari kamera Lontar Android.
+- **Dikte Suara (Mic) & Baca Suara (TTS):** Tombol mikrofon Web Speech API di kotak input untuk mendikte prompt dalam 12 bahasa, serta tombol `Baca`/`Henti` pada setiap balasan asisten.
+- **System Prompt Kustom & Temperature:** Atur instruksi sistem tambahan dan slider `temperature` (`0.0` sampai `2.0`) langsung dari tab `Bahasa & Agen` untuk Gemini, Anthropic, dan seluruh provider OpenAI-compatible.
+- **Cadangan/Pulihkan Sesi JSON & Hapus Sesi Tanpa Hapus Kunci:** Unduh cadangan seluruh riwayat sesi ke `.json`, pulihkan/gabungkan kembali kapan saja, atau bersihkan semua sesi tanpa menyentuh API key tersimpan.
+- **Dukungan PWA Offline:** Menambahkan `manifest.webmanifest` dan Service Worker (`sw.js`) agar Lontar Web dapat dipasang sebagai aplikasi desktop/tablet dan memuat app shell secara offline.
+
 ## v3.3
 
 ### Perbaikan Bug & Tata Letak
