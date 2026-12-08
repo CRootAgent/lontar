@@ -2,6 +2,11 @@
 
 Catatan perubahan resmi untuk klien web Lontar (`CRootAgent/lontar`).
 
+## v4.2
+
+### Sinkronisasi Ekosistem
+- Sinkronisasi versi ekosistem Lontar ke `v4.2` dan pembaruan cache Service Worker (`lontar-web-v4.2`) sejalan dengan perbaikan bebas error `403` pada pengecekan pembaruan CLI dan Android.
+
 ## v4.1
 
 ### Peningkatan & Perbaikan
