@@ -32,6 +32,7 @@ const BUILTIN_OPTION_LABELS = {
 export default function ConfigModal({
   open,
   initialTab,
+  initialImportText = '',
   config,
   onClose,
   onSaveConfig,
@@ -61,8 +62,11 @@ export default function ConfigModal({
     if (open) {
       setActiveTab(initialTab || 'sync');
       setDraft(normalizeWebConfig(config));
+      if (initialImportText) {
+        setImportText(initialImportText);
+      }
     }
-  }, [open, initialTab, config]);
+  }, [open, initialTab, initialImportText, config]);
 
   const lang = normalizeLanguageCode(draft.language);
 
@@ -275,6 +279,12 @@ export default function ConfigModal({
               id="tab-pane-sync"
               className="tab-pane"
               style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const file = e.dataTransfer?.files?.[0];
+                if (file) handleFileImportRead(file);
+              }}
             >
               <div className="sync-card">
                 <h3>Ekspor ke CLI atau Android</h3>
@@ -368,7 +378,10 @@ export default function ConfigModal({
                       id="sync-import-file"
                       className="form-control"
                       accept=".lontar,.txt"
-                      onChange={(e) => handleFileImportRead(e.target.files?.[0])}
+                      onChange={(e) => {
+                        handleFileImportRead(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
                     />
                   </div>
                 </div>

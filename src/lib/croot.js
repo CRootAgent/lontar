@@ -94,6 +94,31 @@ export function crootSetLocal(key, value) {
   }
 }
 
+function showLocalToastFallback(message, kind = 'success') {
+  if (typeof document === 'undefined') return false;
+  let container = document.getElementById('crootjs-toast-container');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'crootjs-toast-container';
+    container.style.position = 'fixed';
+    document.body.appendChild(container);
+  }
+  const el = document.createElement('div');
+  const normKind = kind === 'error' || kind === 'warning' ? kind : 'success';
+  el.className = `crootjs-toast crootjs-toast-${normKind}`;
+  el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  el.textContent = String(message || '');
+  el.style.padding = '0.65rem 1rem';
+  el.style.borderRadius = '8px';
+  el.style.marginBottom = '0.45rem';
+  el.style.fontSize = '0.86rem';
+  container.appendChild(el);
+  setTimeout(() => {
+    el.remove();
+  }, 3600);
+  return true;
+}
+
 export async function crootToast(message, kind = 'success') {
   warmCrootModules();
   const mod = toastModule || (await toastPromise);
@@ -106,10 +131,14 @@ export async function crootToast(message, kind = 'success') {
       mod.toastWarning(message);
       return true;
     }
+    if (kind === 'info' && typeof mod.toastInfo === 'function') {
+      mod.toastInfo(message);
+      return true;
+    }
     if (typeof mod.toastSuccess === 'function') {
       mod.toastSuccess(message);
       return true;
     }
   }
-  return false;
+  return showLocalToastFallback(message, kind);
 }

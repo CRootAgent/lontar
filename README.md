@@ -1,6 +1,6 @@
 # Lontar Web
 
-Antarmuka web resmi untuk ekosistem **Lontar v3.1** yang dibangun memakai **React 19 + Vite**, modul **CrootJS v0.0.28**, serta palet Neutral Carbon Ash & Coral Sand (mode gelap/terang) yang selaras dengan Lontar CLI.
+Antarmuka web resmi untuk ekosistem **Lontar v3.2** yang dibangun memakai **React 19 + Vite**, modul **CrootJS v0.0.28**, serta palet Neutral Carbon Ash & Coral Sand (mode gelap/terang) yang selaras dengan Lontar CLI.
 
 ## Fitur Utama
 

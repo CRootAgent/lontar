@@ -113,7 +113,7 @@ export default function WorkspaceHeader({
           title={canCompact ? 'Ringkas percakapan (/compact)' : 'Minimal 2 pesan percakapan untuk meringkas'}
           onClick={onCompactSession}
         >
-          Ringkas
+          {tr(lang, 'compactBtn')}
         </button>
       </div>
 

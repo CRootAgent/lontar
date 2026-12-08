@@ -12,6 +12,7 @@ export default function SessionSidebar({
   sessionUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
   sessions,
   activeSessionId,
+  busySessionId = '',
   defaultProvider,
   statusLabel,
   corsSupported,
@@ -83,6 +84,25 @@ export default function SessionSidebar({
   const currentSelectValue = `${activeProv}::${activeModelId}`;
   const customList = Object.values(config.custom_providers || {});
   const syncedEntries = Object.entries(config.synced_models || {});
+  const hiddenSet = new Set(
+    (config.hidden_models || [])
+      .map((h) => {
+        if (h && typeof h === 'object') {
+          const pid = canonicalProviderName(h.provider_id || h.providerId);
+          const mid = String(h.model_id || h.modelId || '').trim();
+          return pid && mid ? `${pid}::${mid}`.toLowerCase() : mid.toLowerCase();
+        }
+        return String(h || '').trim().toLowerCase();
+      })
+      .filter(Boolean)
+  );
+  const isModelHidden = (provId, modelId) => {
+    const canon = canonicalProviderName(provId);
+    const key1 = `${canon}::${modelId}`.toLowerCase();
+    const key2 = `${canon}:${modelId}`.toLowerCase();
+    const key3 = String(modelId || '').toLowerCase();
+    return hiddenSet.has(key1) || hiddenSet.has(key2) || hiddenSet.has(key3);
+  };
 
   const knownOptionValues = new Set([
     ...(config.recent_models || []).map((r) => `${r.provider_id}::${r.model_id}`),
@@ -130,6 +150,7 @@ export default function SessionSidebar({
         className={`sidebar ${sidebarOpen ? 'open' : 'collapsed'}`}
         aria-label={tr(lang, 'sessions')}
         aria-hidden={!sidebarOpen}
+        inert={!sidebarOpen ? '' : undefined}
       >
         <div className="sidebar-header">
           <span className="sidebar-brand">
@@ -241,6 +262,9 @@ export default function SessionSidebar({
                         onClick={() => onSelectSession(sess.id)}
                       >
                         <span className="session-item-title">
+                          {busySessionId === sess.id && (
+                            <span className="session-busy-dot" aria-label="Sedang merespons" />
+                          )}
                           {sess.pinned && (
                             <span className="session-pin-tag" aria-label={tr(lang, 'pinnedBadge')}>
                               PIN
@@ -370,9 +394,11 @@ export default function SessionSidebar({
                 </option>
               )}
 
-              {config.recent_models.length > 0 && (
+              {config.recent_models.filter((item) => !isModelHidden(item.provider_id, item.model_id)).length > 0 && (
                 <optgroup label="Recent Models">
-                  {config.recent_models.map((item) => (
+                  {config.recent_models
+                    .filter((item) => !isModelHidden(item.provider_id, item.model_id))
+                    .map((item) => (
                     <option
                       key={`recent::${item.provider_id}::${item.model_id}`}
                       value={`${item.provider_id}::${item.model_id}`}
@@ -386,6 +412,9 @@ export default function SessionSidebar({
               <optgroup label="Provider Bawaan">
                 {Object.values(BUILTIN_DEFAULTS).map((def) => {
                   const curModel = config.providers[def.id]?.model || def.model;
+                  if (isModelHidden(def.id, curModel) && `${def.id}::${curModel}` !== currentSelectValue) {
+                    return null;
+                  }
                   const hasKey = Boolean(config.providers[def.id]?.api_key);
                   const cors = checkBrowserCorsSupport(def.id, config.providers[def.id]?.base_url);
                   const statusTxt = !cors.supported
@@ -401,11 +430,15 @@ export default function SessionSidebar({
                 })}
               </optgroup>
 
-              {syncedEntries.some(([, models]) => Array.isArray(models) && models.length > 0) && (
+              {syncedEntries.some(([pid, models]) =>
+                Array.isArray(models) && models.some((m) => !isModelHidden(pid, m))
+              ) && (
                 <optgroup label="Model Tersinkron (/models)">
                   {syncedEntries.flatMap(([pid, models]) => {
                     const canon = canonicalProviderName(pid);
-                    return (Array.isArray(models) ? models : []).map((m) => (
+                    return (Array.isArray(models) ? models : [])
+                      .filter((m) => !isModelHidden(canon, m))
+                      .map((m) => (
                       <option key={`sync::${canon}::${m}`} value={`${canon}::${m}`}>
                         {canon}: {m}
                       </option>

@@ -9,6 +9,7 @@ export default function SetupOnboarding({
   onSelectLanguage,
   onSaveImportedConfig,
   onOpenManualApiConfig,
+  onOpenLegal,
   onSkipSetup,
   onNotify,
 }) {
@@ -16,6 +17,7 @@ export default function SetupOnboarding({
   const [pin, setPin] = useState('');
   const [replaceAll, setReplaceAll] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [dragBundleActive, setDragBundleActive] = useState(false);
   const [theme, setTheme] = useState(() =>
     typeof document !== 'undefined' && document.documentElement.dataset.theme
       ? document.documentElement.dataset.theme
@@ -123,11 +125,33 @@ export default function SetupOnboarding({
       </div>
 
       <motion.section
-        className="setup-card"
+        className={`setup-card ${dragBundleActive ? 'drag-active' : ''}`}
         aria-labelledby="setup-heading"
         initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.99 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!dragBundleActive) setDragBundleActive(true);
+        }}
+        onDragLeave={() => setDragBundleActive(false)}
+        onDrop={async (e) => {
+          e.preventDefault();
+          setDragBundleActive(false);
+          const file = e.dataTransfer?.files?.[0];
+          if (!file) return;
+          try {
+            const text = (await file.text()).trim();
+            if (!text) {
+              onNotify('Berkas .lontar kosong.', 'warning');
+              return;
+            }
+            setBundleText(text);
+            onNotify(`Berkas ${file.name} dimuat. Masukkan PIN dekripsi lalu aktifkan.`, 'success');
+          } catch {
+            onNotify('Gagal membaca berkas .lontar.', 'error');
+          }
+        }}
       >
         <div className="setup-hero">
           <LontarLogo size={46} />
@@ -207,6 +231,15 @@ export default function SetupOnboarding({
             >
               Masuk tanpa kunci dulu
             </button>
+            {onOpenLegal && (
+              <button
+                type="button"
+                className="btn btn-ghost setup-legal-link"
+                onClick={() => onOpenLegal('privacy')}
+              >
+                {tr(lang, 'privacyTermsLink')}
+              </button>
+            )}
           </div>
         </form>
       </motion.section>

@@ -1,6 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { Globals as SpringGlobals } from '@react-spring/web';
 import WorkspaceHeader from './components/WorkspaceHeader';
 import SessionSidebar from './components/SessionSidebar';
 import ChatStage from './components/ChatStage';
@@ -37,6 +36,8 @@ import { getLanguageMeta, normalizeLanguageCode, tr } from './core/i18n';
 
 const SESSIONS_KEY = 'lontar_sessions';
 const ACTIVE_SESSION_KEY = 'lontar_active_session_id';
+const DRAFTS_KEY = 'lontar_session_drafts';
+const SETUP_DISMISSED_KEY = 'lontar_setup_dismissed';
 
 function loadInitialSessions(defaultProvider) {
   const stored = crootGetLocal(SESSIONS_KEY);
@@ -141,17 +142,21 @@ export default function App() {
   const [sessionState, setSessionState] = useState(() =>
     loadInitialSessions(config.default_provider)
   );
-  const [promptText, setPromptText] = useState('');
+  const [draftsBySession, setDraftsBySession] = useState(() => {
+    const stored = crootGetLocal(DRAFTS_KEY);
+    return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+  });
   const [attachments, setAttachments] = useState([]);
   const [isBusy, setIsBusy] = useState(false);
+  const [busySessionId, setBusySessionId] = useState('');
   const [streamingDraft, setStreamingDraft] = useState(null);
   const [busyStatus, setBusyStatus] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth > 900 : true
+    typeof window !== 'undefined' ? window.innerWidth > 820 : true
   );
-  const [setupDismissed, setSetupDismissed] = useState(false);
-  const [configModal, setConfigModal] = useState({ open: false, tab: 'sync' });
+  const [setupDismissed, setSetupDismissed] = useState(() => Boolean(crootGetLocal(SETUP_DISMISSED_KEY)));
+  const [configModal, setConfigModal] = useState({ open: false, tab: 'sync', importText: '' });
   const [legalModal, setLegalModal] = useState({ open: false, tab: 'privacy' });
   const [tokenDialog, setTokenDialog] = useState({ message: '', onConfirm: null });
   const abortControllerRef = useRef(null);
@@ -165,16 +170,9 @@ export default function App() {
     document.documentElement.dir = meta.dir || 'ltr';
   }, [lang]);
 
-  // Sync @react-spring/web reduced-motion setting
   useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const syncSpring = () => {
-      SpringGlobals.assign({ skipAnimation: mq.matches });
-    };
-    syncSpring();
-    mq.addEventListener('change', syncSpring);
-    return () => mq.removeEventListener('change', syncSpring);
-  }, []);
+    crootSetLocal(DRAFTS_KEY, draftsBySession);
+  }, [draftsBySession]);
 
   // Live elapsed counter during generation
   useEffect(() => {
@@ -198,7 +196,7 @@ export default function App() {
   // Abort active stream on unmount
   useEffect(() => () => abortControllerRef.current?.abort(), []);
 
-  // Escape closes dialogs and mobile drawer
+  // Escape closes token dialog, stops active streaming, or closes mobile drawer
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== 'Escape') return;
@@ -206,8 +204,11 @@ export default function App() {
         setTokenDialog({ message: '', onConfirm: null });
         return;
       }
-      if (configModal.open) {
-        setConfigModal((prev) => ({ ...prev, open: false }));
+      if (configModal.open || legalModal.open) {
+        return;
+      }
+      if (isBusy) {
+        abortControllerRef.current?.abort();
         return;
       }
       if (typeof window !== 'undefined' && window.innerWidth <= 820) {
@@ -216,10 +217,28 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tokenDialog.message, configModal.open]);
+  }, [tokenDialog.message, configModal.open, legalModal.open, isBusy]);
 
   const activeSession =
     sessionState.sessions.find((s) => s.id === sessionState.activeId) || sessionState.sessions[0];
+  const promptText = draftsBySession[activeSession?.id] || '';
+  const setPromptText = useCallback(
+    (nextVal) => {
+      const sid = activeSession?.id;
+      if (!sid) return;
+      setDraftsBySession((prev) => {
+        const value = typeof nextVal === 'function' ? nextVal(prev[sid] || '') : nextVal;
+        if (!value) {
+          if (!(sid in prev)) return prev;
+          const copy = { ...prev };
+          delete copy[sid];
+          return copy;
+        }
+        return { ...prev, [sid]: value };
+      });
+    },
+    [activeSession?.id]
+  );
 
   const activeProvider = canonicalProviderName(config.default_provider);
   const activeModelId =
@@ -357,6 +376,7 @@ export default function App() {
     }
 
     setIsBusy(true);
+    setBusySessionId(targetId);
     setBusyStatus('Meringkas riwayat percakapan...');
     setStreamingDraft(null);
     const controller = new AbortController();
@@ -398,6 +418,7 @@ export default function App() {
     } finally {
       abortControllerRef.current = null;
       setIsBusy(false);
+      setBusySessionId('');
       setBusyStatus('');
     }
   };
@@ -408,6 +429,10 @@ export default function App() {
     setConfig(empty);
     crootSetLocal(CONFIG_V2_KEY, null);
     crootSetLocal(CONFIG_LEGACY_KEY, null);
+    crootSetLocal(DRAFTS_KEY, null);
+    crootSetLocal(SETUP_DISMISSED_KEY, null);
+    setDraftsBySession({});
+    setSetupDismissed(false);
     const freshId = `sess_${Date.now().toString(36)}`;
     const freshSessions = [
       {
@@ -439,12 +464,78 @@ export default function App() {
     }
   };
 
+  const handleDropLontarFile = async (file) => {
+    if (!file) return;
+    try {
+      const text = (await file.text()).trim();
+      if (!text) {
+        crootToast('Berkas .lontar kosong.', 'warning');
+        return;
+      }
+      setConfigModal({ open: true, tab: 'sync', importText: text });
+      crootToast(`Berkas ${file.name} dimuat ke panel Sinkronisasi.`, 'success');
+    } catch {
+      crootToast('Gagal membaca berkas .lontar.', 'error');
+    }
+  };
+
+  const handleDeleteMessage = (msgId) => {
+    if (isBusy || !activeSession) return;
+    const targetId = activeSession.id;
+    setSessionState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) =>
+        s.id === targetId
+          ? { ...s, messages: (s.messages || []).filter((m) => m.id !== msgId) }
+          : s
+      ),
+    }));
+  };
+
+  const handleEditMessage = (msgId) => {
+    if (isBusy || !activeSession) return;
+    const list = activeSession.messages || [];
+    const idx = list.findIndex((m) => m.id === msgId);
+    if (idx < 0) return;
+    const cleanText = String(list[idx].content || '').split('\n\n[Lampiran:')[0].trim();
+    const targetId = activeSession.id;
+    setSessionState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) =>
+        s.id === targetId ? { ...s, messages: (s.messages || []).slice(0, idx) } : s
+      ),
+    }));
+    setPromptText(cleanText);
+  };
+
+  const handleRegenerateMessage = (msgId) => {
+    if (isBusy || !activeSession) return;
+    const list = activeSession.messages || [];
+    const idx = list.findIndex((m) => m.id === msgId);
+    if (idx < 0) return;
+    let userIdx = -1;
+    for (let i = idx - 1; i >= 0; i -= 1) {
+      if (list[i]?.role === 'user') {
+        userIdx = i;
+        break;
+      }
+    }
+    if (userIdx < 0) {
+      crootToast('Tidak ditemukan pesan pengguna untuk diulang.', 'warning');
+      return;
+    }
+    const cleanPrompt = String(list[userIdx].content || '').split('\n\n[Lampiran:')[0].trim();
+    const historyBeforeUser = list.slice(0, userIdx);
+    dispatchPrompt(cleanPrompt || 'Lanjutkan.', [], historyBeforeUser);
+  };
+
   const handleStopGeneration = () => {
     abortControllerRef.current?.abort();
   };
 
-  const dispatchPrompt = async (finalPrompt, snapshotAttachments) => {
+  const dispatchPrompt = async (finalPrompt, snapshotAttachments, overrideBaseMessages = null) => {
     const targetSessionId = activeSession.id;
+    const startedAtMs = Date.now();
     const attachmentNote =
       snapshotAttachments.length > 0
         ? `\n\n[Lampiran: ${snapshotAttachments.map((a) => a.name).join(', ')}]`
@@ -457,7 +548,10 @@ export default function App() {
       timestamp: new Date().toISOString(),
     };
 
-    const existingMessages = [...(activeSession.messages || []), userMsg];
+    const baseMessages = Array.isArray(overrideBaseMessages)
+      ? overrideBaseMessages
+      : activeSession.messages || [];
+    const existingMessages = [...baseMessages, userMsg];
 
     setSessionState((prev) => ({
       ...prev,
@@ -466,7 +560,7 @@ export default function App() {
         return {
           ...s,
           name:
-            (s.name === 'Sesi Baru' || /^Sesi \d+$/.test(s.name)) && s.messages.length === 0
+            (s.name === 'Sesi Baru' || /^Sesi \d+$/.test(s.name)) && baseMessages.length === 0
               ? summarizeSessionTitle(finalPrompt)
               : s.name,
           provider: activeProvider,
@@ -480,6 +574,7 @@ export default function App() {
     setPromptText('');
     setAttachments([]);
     setIsBusy(true);
+    setBusySessionId(targetSessionId);
     setBusyStatus(tr(lang, 'connecting', { provider: activeProvider, model: activeModelId }));
     setStreamingDraft({ content: '', thinking: '', providerId: activeProvider, model: activeModelId });
 
@@ -532,6 +627,7 @@ export default function App() {
         model: `${result.model} / ${result.providerId}`,
         failedOverFrom: result.failedOverFrom,
         usage: result.usage || null,
+        durationMs: Math.max(0, Date.now() - startedAtMs),
         timestamp: new Date().toISOString(),
       };
       if (result.failedOverFrom && result.providerId && result.model) {
@@ -592,6 +688,7 @@ export default function App() {
     } finally {
       abortControllerRef.current = null;
       setIsBusy(false);
+      setBusySessionId('');
       setStreamingDraft(null);
       setBusyStatus('');
     }
@@ -628,8 +725,10 @@ export default function App() {
 
   const hasAnyConfiguredKey =
     Object.values(config.providers || {}).some((p) => Boolean(p?.api_key)) ||
-    Object.keys(config.custom_providers || {}).length > 0;
+    Object.keys(config.custom_providers || {}).length > 0 ||
+    canonicalProviderName(config.default_provider) === 'ollama';
   const showFirstRunSetup = !hasAnyConfiguredKey && !setupDismissed;
+  const isActiveSessionBusy = isBusy && busySessionId === activeSession?.id;
   const canCompactActive =
     (activeSession?.messages || []).filter((m) => !m.isError && !m.isUiNotice).length >= 2;
 
@@ -649,8 +748,12 @@ export default function App() {
               config={config}
               onSelectLanguage={handleSelectLanguage}
               onSaveImportedConfig={(nextCfg) => persistWebConfig(nextCfg)}
-              onOpenManualApiConfig={() => setConfigModal({ open: true, tab: 'providers' })}
-              onSkipSetup={() => setSetupDismissed(true)}
+              onOpenManualApiConfig={() => setConfigModal({ open: true, tab: 'providers', importText: '' })}
+              onOpenLegal={(tab) => setLegalModal({ open: true, tab: tab || 'privacy' })}
+              onSkipSetup={() => {
+                setSetupDismissed(true);
+                crootSetLocal(SETUP_DISMISSED_KEY, true);
+              }}
               onNotify={(msg, kind) => crootToast(msg, kind)}
             />
           </motion.div>
@@ -675,7 +778,7 @@ export default function App() {
               onToggleSidebar={() => setSidebarOpen((v) => !v)}
               onSelectMode={handleSelectMode}
               onCompactSession={handleCompactSession}
-              onOpenConfig={() => setConfigModal({ open: true, tab: 'sync' })}
+              onOpenConfig={() => setConfigModal({ open: true, tab: 'sync', importText: '' })}
             />
 
             <div className="app-layout">
@@ -686,6 +789,7 @@ export default function App() {
                 sessionUsage={sessionTokenTotals}
                 sessions={sessionState.sessions}
                 activeSessionId={activeSession.id}
+                busySessionId={busySessionId}
                 defaultProvider={activeProvider}
                 statusLabel={statusBadgeText}
                 corsSupported={corsStatus.supported}
@@ -705,7 +809,7 @@ export default function App() {
                 onExportSession={handleExportSessionMd}
                 onSelectProviderModel={handleSelectProviderModel}
                 onSelectLanguage={handleSelectLanguage}
-                onOpenConfig={(tab) => setConfigModal({ open: true, tab: tab || 'sync' })}
+                onOpenConfig={(tab) => setConfigModal({ open: true, tab: tab || 'sync', importText: '' })}
                 onOpenLegal={(tab) => {
                   setLegalModal({ open: true, tab: tab || 'privacy' });
                   if (typeof window !== 'undefined' && window.innerWidth <= 820) {
@@ -725,16 +829,21 @@ export default function App() {
                 promptText={promptText}
                 attachments={attachments}
                 isBusy={isBusy}
+                isActiveSessionBusy={isActiveSessionBusy}
                 streamingDraft={streamingDraft}
                 busyStatus={busyStatus}
                 elapsedSeconds={elapsedSeconds}
                 language={lang}
                 onPromptChange={setPromptText}
                 onAttachFiles={handleAttachFiles}
+                onDropLontarFile={handleDropLontarFile}
                 onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((a) => a.id !== id))}
+                onEditMessage={handleEditMessage}
+                onRegenerateMessage={handleRegenerateMessage}
+                onDeleteMessage={handleDeleteMessage}
                 onSubmitPrompt={handleSubmitPrompt}
                 onStopGeneration={handleStopGeneration}
-                onOpenSyncModal={(tab) => setConfigModal({ open: true, tab: tab || 'sync' })}
+                onOpenSyncModal={(tab) => setConfigModal({ open: true, tab: tab || 'sync', importText: '' })}
               />
             </div>
           </motion.div>
@@ -745,11 +854,12 @@ export default function App() {
         <ConfigModal
           open={configModal.open}
           initialTab={configModal.tab}
+          initialImportText={configModal.importText || ''}
           config={config}
-          onClose={() => setConfigModal((prev) => ({ ...prev, open: false }))}
+          onClose={() => setConfigModal((prev) => ({ ...prev, open: false, importText: '' }))}
           onSaveConfig={(nextCfg, shouldClose) => {
             persistWebConfig(nextCfg);
-            if (shouldClose) setConfigModal((prev) => ({ ...prev, open: false }));
+            if (shouldClose) setConfigModal((prev) => ({ ...prev, open: false, importText: '' }));
           }}
           onClearAllKeys={() => {
             const empty = createEmptyWebConfig();
@@ -762,14 +872,12 @@ export default function App() {
           }}
           onNotify={(msg, kind) => crootToast(msg, kind)}
         />
-        {!showFirstRunSetup && (
-          <LegalModal
-            open={legalModal.open}
-            initialTab={legalModal.tab}
-            onClose={() => setLegalModal((prev) => ({ ...prev, open: false }))}
-            onWipeAllData={handleWipeAllBrowserData}
-          />
-        )}
+        <LegalModal
+          open={legalModal.open}
+          initialTab={legalModal.tab}
+          onClose={() => setLegalModal((prev) => ({ ...prev, open: false }))}
+          onWipeAllData={handleWipeAllBrowserData}
+        />
       </Suspense>
 
       {!showFirstRunSetup && (

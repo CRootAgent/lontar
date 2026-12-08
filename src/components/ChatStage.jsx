@@ -35,7 +35,25 @@ const FILE_ACCEPT =
 
 const WINDOW_STEP = 50;
 
-const MessageRow = memo(function MessageRow({ msg, language, onCopy, isCopied }) {
+const MessageRow = memo(function MessageRow({
+  msg,
+  language,
+  isBusy,
+  onCopy,
+  onEdit,
+  onRegenerate,
+  onDelete,
+  isCopied,
+}) {
+  const durationLabel =
+    msg.durationMs > 0
+      ? (() => {
+          const secs = msg.durationMs / 1000;
+          const outTok = Number(msg.usage?.completionTokens || 0);
+          const tps = secs >= 0.25 && outTok > 0 ? ` · ${Math.round(outTok / secs)} tok/s` : '';
+          return `${secs.toFixed(1)}s${tps}`;
+        })()
+      : '';
   return (
     <article
       className={`msg-row ${msg.role === 'user' ? 'user' : 'assistant'} ${
@@ -57,9 +75,13 @@ const MessageRow = memo(function MessageRow({ msg, language, onCopy, isCopied })
             title={`Input: ${msg.usage.promptTokens || 0}, Output: ${msg.usage.completionTokens || 0}`}
           >
             {msg.usage.estimated ? '~' : ''}
-            {Number(msg.usage.totalTokens).toLocaleString('id-ID')} tok (↑
+            {Number(msg.usage.totalTokens).toLocaleString(language === 'en' ? 'en-US' : 'id-ID')} tok (↑
             {msg.usage.promptTokens || 0} ↓{msg.usage.completionTokens || 0})
+            {durationLabel ? ` · ${durationLabel}` : ''}
           </span>
+        )}
+        {!msg.usage?.totalTokens && durationLabel && (
+          <span className="msg-usage-badge tabular">{durationLabel}</span>
         )}
         {msg.failedOverFrom && (
           <span className="msg-failover-badge">
@@ -74,9 +96,43 @@ const MessageRow = memo(function MessageRow({ msg, language, onCopy, isCopied })
             )}
           </span>
         )}
-        <button type="button" className="msg-copy-btn" onClick={onCopy}>
-          {isCopied ? tr(language, 'copiedBtn') : tr(language, 'copyBtn')}
-        </button>
+        <div className="msg-actions">
+          {msg.role === 'user' && onEdit && (
+            <button
+              type="button"
+              className="msg-action-btn"
+              disabled={isBusy}
+              onClick={onEdit}
+            >
+              {tr(language, 'editMsgBtn')}
+            </button>
+          )}
+          {msg.role === 'assistant' && onRegenerate && (
+            <button
+              type="button"
+              className="msg-action-btn"
+              disabled={isBusy}
+              onClick={onRegenerate}
+            >
+              {msg.isError ? tr(language, 'retryBtn') : tr(language, 'regenerateBtn')}
+            </button>
+          )}
+          <button type="button" className="msg-copy-btn" onClick={onCopy}>
+            {isCopied ? tr(language, 'copiedBtn') : tr(language, 'copyBtn')}
+          </button>
+          {onDelete && (
+            <button
+              type="button"
+              className="msg-action-btn msg-action-danger"
+              disabled={isBusy}
+              aria-label={tr(language, 'deleteMsgBtn')}
+              title={tr(language, 'deleteMsgBtn')}
+              onClick={onDelete}
+            >
+              ×
+            </button>
+          )}
+        </div>
       </div>
       <MarkdownContent
         text={msg.content}
@@ -97,29 +153,46 @@ export default function ChatStage({
   promptText,
   attachments,
   isBusy,
+  isActiveSessionBusy = false,
   streamingDraft,
   busyStatus,
   elapsedSeconds,
   language = 'id',
   onPromptChange,
   onAttachFiles,
+  onDropLontarFile,
   onRemoveAttachment,
+  onEditMessage,
+  onRegenerateMessage,
+  onDeleteMessage,
   onSubmitPrompt,
   onStopGeneration,
   onOpenSyncModal,
 }) {
+  const messagesScrollRef = useRef(null);
   const messagesEndRef = useRef(null);
+  const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
   const dragCounterRef = useRef(0);
+  const pinnedToBottomRef = useRef(true);
   const prefersReducedMotion = useReducedMotion();
   const [copiedMsgKey, setCopiedMsgKey] = useState('');
   const [visibleCount, setVisibleCount] = useState(WINDOW_STEP);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const messages = activeSession?.messages || [];
   useEffect(() => {
     setVisibleCount(WINDOW_STEP);
+    pinnedToBottomRef.current = true;
+    setShowScrollBottom(false);
   }, [activeSession?.id]);
+
+  useEffect(() => {
+    if (!promptText && textareaRef.current) {
+      textareaRef.current.style.height = '';
+    }
+  }, [promptText]);
 
   const hiddenCount = Math.max(0, messages.length - visibleCount);
   const visibleMessages = useMemo(
@@ -130,10 +203,34 @@ export default function ChatStage({
   const stats = computeAttachmentStats(attachments, promptText);
 
   useEffect(() => {
+    if (!pinnedToBottomRef.current) return;
     messagesEndRef.current?.scrollIntoView({
-      behavior: prefersReducedMotion || isBusy ? 'auto' : 'smooth',
+      behavior: prefersReducedMotion || isActiveSessionBusy ? 'auto' : 'smooth',
     });
-  }, [messages.length, isBusy, streamingDraft?.content, streamingDraft?.thinking, prefersReducedMotion]);
+  }, [
+    messages.length,
+    isActiveSessionBusy,
+    streamingDraft?.content,
+    streamingDraft?.thinking,
+    prefersReducedMotion,
+  ]);
+
+  const handleMessagesScroll = () => {
+    const el = messagesScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 84;
+    pinnedToBottomRef.current = nearBottom;
+    setShowScrollBottom(!nearBottom && (messages.length > 0 || isActiveSessionBusy));
+  };
+
+  const jumpToBottom = () => {
+    pinnedToBottomRef.current = true;
+    setShowScrollBottom(false);
+    messagesEndRef.current?.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    });
+  };
 
   const handleCopyMessage = async (msg, key) => {
     try {
@@ -186,7 +283,15 @@ export default function ChatStage({
     dragCounterRef.current = 0;
     setIsDragOver(false);
     const files = Array.from(e.dataTransfer?.files || []);
-    if (files.length) onAttachFiles(files);
+    if (!files.length) return;
+    const lontarBundleFile = files.find((f) => String(f.name || '').toLowerCase().endsWith('.lontar'));
+    if (lontarBundleFile && onDropLontarFile) {
+      onDropLontarFile(lontarBundleFile);
+      const rest = files.filter((f) => f !== lontarBundleFile);
+      if (rest.length) onAttachFiles(rest);
+      return;
+    }
+    onAttachFiles(files);
   };
 
   return (
@@ -217,7 +322,13 @@ export default function ChatStage({
 
       {messages.length > 0 && <h1 className="sr-only">Lontar Web</h1>}
 
-      <div id="chat-messages" className="chat-messages" aria-live="polite">
+      <div
+        id="chat-messages"
+        ref={messagesScrollRef}
+        className="chat-messages"
+        aria-live="polite"
+        onScroll={handleMessagesScroll}
+      >
         <AnimatePresence mode="wait">
           {messages.length === 0 ? (
             <motion.section
@@ -276,8 +387,22 @@ export default function ChatStage({
                     key={msgKey}
                     msg={msg}
                     language={language}
+                    isBusy={isBusy}
                     isCopied={copiedMsgKey === msgKey}
                     onCopy={() => handleCopyMessage(msg, msgKey)}
+                    onEdit={
+                      msg.role === 'user' && onEditMessage && msg.id
+                        ? () => onEditMessage(msg.id)
+                        : undefined
+                    }
+                    onRegenerate={
+                      msg.role === 'assistant' && onRegenerateMessage && msg.id
+                        ? () => onRegenerateMessage(msg.id)
+                        : undefined
+                    }
+                    onDelete={
+                      onDeleteMessage && msg.id ? () => onDeleteMessage(msg.id) : undefined
+                    }
                   />
                 );
               })}
@@ -285,7 +410,7 @@ export default function ChatStage({
           )}
         </AnimatePresence>
 
-        {isBusy && (
+        {isActiveSessionBusy && (
           <div className="msg-row assistant streaming-row" role="status" aria-live="polite">
             <div className="msg-header">
               <span className="msg-sender">Lontar</span>
@@ -312,6 +437,22 @@ export default function ChatStage({
 
         <div ref={messagesEndRef} />
       </div>
+
+      {showScrollBottom && (
+        <button
+          type="button"
+          id="btn-scroll-bottom"
+          className="scroll-bottom-fab"
+          aria-label={tr(language, 'scrollToBottom')}
+          title={tr(language, 'scrollToBottom')}
+          onClick={jumpToBottom}
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <polyline points="19 12 12 19 5 12" />
+          </svg>
+        </button>
+      )}
 
       <AnimatePresence>
         {messages.length === 0 && (
@@ -413,6 +554,7 @@ export default function ChatStage({
             Masukkan pesan prompt
           </label>
           <textarea
+            ref={textareaRef}
             id="input-prompt"
             className="chat-textarea"
             placeholder={tr(language, 'promptPlaceholder')}

@@ -901,6 +901,7 @@ export async function fetchProviderModels({
   config,
   fetchImpl = globalThis.fetch,
   signal = undefined,
+  timeoutMs = 25000,
 }) {
   const { canon, apiKey, rawBaseUrl } = resolveProviderRuntime(providerId, null, config);
   if (!apiKey && canon !== 'ollama') {
@@ -911,52 +912,66 @@ export async function fetchProviderModels({
     throw new Error(cors.reason);
   }
 
-  if (canon === 'gemini') {
-    const base = (rawBaseUrl || BUILTIN_DEFAULTS.gemini.base_url).replace(/\/+$/, '');
-    const res = await fetchImpl(`${base}/v1beta/models`, {
-      method: 'GET',
-      headers: { 'x-goog-api-key': apiKey },
-      signal,
-    });
-    const data = await parseJsonOrThrow(res, 'Gemini');
-    const models = (data?.models || [])
-      .map((m) => String(m.name || '').replace(/^models\//, ''))
-      .filter((id) => id && /gemini|gemma/i.test(id));
-    return { providerId: canon, models: Array.from(new Set(models)).sort() };
+  const timeoutController = new AbortController();
+  const onExternalAbort = () => timeoutController.abort();
+  if (signal) {
+    if (signal.aborted) timeoutController.abort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
   }
+  const timer = setTimeout(() => timeoutController.abort(), timeoutMs);
+  const activeSignal = timeoutController.signal;
 
-  if (canon === 'anthropic') {
-    const base = (rawBaseUrl || BUILTIN_DEFAULTS.anthropic.base_url).replace(/\/+$/, '');
-    const res = await fetchImpl(`${base}/v1/models`, {
+  try {
+    if (canon === 'gemini') {
+      const base = (rawBaseUrl || BUILTIN_DEFAULTS.gemini.base_url).replace(/\/+$/, '');
+      const res = await fetchImpl(`${base}/v1beta/models`, {
+        method: 'GET',
+        headers: { 'x-goog-api-key': apiKey },
+        signal: activeSignal,
+      });
+      const data = await parseJsonOrThrow(res, 'Gemini');
+      const models = (data?.models || [])
+        .map((m) => String(m.name || '').replace(/^models\//, ''))
+        .filter((id) => id && /gemini|gemma/i.test(id));
+      return { providerId: canon, models: Array.from(new Set(models)).sort() };
+    }
+
+    if (canon === 'anthropic') {
+      const base = (rawBaseUrl || BUILTIN_DEFAULTS.anthropic.base_url).replace(/\/+$/, '');
+      const res = await fetchImpl(`${base}/v1/models`, {
+        method: 'GET',
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+        signal: activeSignal,
+      });
+      const data = await parseJsonOrThrow(res, 'Anthropic');
+      const models = (data?.data || []).map((m) => String(m.id || '')).filter(Boolean);
+      return { providerId: canon, models: Array.from(new Set(models)).sort() };
+    }
+
+    const normalizedBase =
+      canon === 'ollama' ? normalizeOllamaUrl(rawBaseUrl) : normalizeCustomBaseUrl(rawBaseUrl);
+    const headers = {};
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const res = await fetchImpl(`${normalizedBase}/models`, {
       method: 'GET',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      signal,
+      headers,
+      signal: activeSignal,
     });
-    const data = await parseJsonOrThrow(res, 'Anthropic');
-    const models = (data?.data || []).map((m) => String(m.id || '')).filter(Boolean);
+    const data = await parseJsonOrThrow(res, canon);
+    const list = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
+    const models = list
+      .map((m) => (typeof m === 'string' ? m : m?.id || m?.name || ''))
+      .map((s) => String(s).trim())
+      .filter(Boolean);
     return { providerId: canon, models: Array.from(new Set(models)).sort() };
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onExternalAbort);
   }
-
-  const normalizedBase =
-    canon === 'ollama' ? normalizeOllamaUrl(rawBaseUrl) : normalizeCustomBaseUrl(rawBaseUrl);
-  const headers = {};
-  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const res = await fetchImpl(`${normalizedBase}/models`, {
-    method: 'GET',
-    headers,
-    signal,
-  });
-  const data = await parseJsonOrThrow(res, canon);
-  const list = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
-  const models = list
-    .map((m) => (typeof m === 'string' ? m : m?.id || m?.name || ''))
-    .map((s) => String(s).trim())
-    .filter(Boolean);
-  return { providerId: canon, models: Array.from(new Set(models)).sort() };
 }
 
 export async function compactSessionHistory({
