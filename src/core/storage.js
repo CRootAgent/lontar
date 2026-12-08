@@ -119,6 +119,71 @@ export function createEmptyWebConfig() {
   };
 }
 
+export function isRegisteredProvider(config, providerId) {
+  const canon = canonicalProviderName(providerId);
+  if (!canon) return false;
+  return Boolean(BUILTIN_DEFAULTS[canon] || config?.custom_providers?.[canon]);
+}
+
+function getHiddenModelProviderId(entry) {
+  if (!entry) return '';
+  if (typeof entry === 'object') {
+    return canonicalProviderName(entry.provider_id || entry.providerId);
+  }
+  const raw = String(entry).trim();
+  if (raw.includes('::')) return canonicalProviderName(raw.split('::')[0]);
+  return '';
+}
+
+function pickFallbackProvider(cfg) {
+  for (const id of Object.keys(BUILTIN_DEFAULTS)) {
+    if (cfg.providers[id]?.api_key) return id;
+  }
+  const firstCustom = Object.keys(cfg.custom_providers || {})[0];
+  if (firstCustom) return firstCustom;
+  return 'groq';
+}
+
+export function removeCustomProvider(config, providerName) {
+  const canon = canonicalProviderName(providerName);
+  if (!canon) return normalizeWebConfig(config);
+
+  const nextCustom = { ...(config?.custom_providers || {}) };
+  for (const key of Object.keys(nextCustom)) {
+    if (canonicalProviderName(key) === canon) {
+      delete nextCustom[key];
+    }
+  }
+
+  const nextSynced = { ...(config?.synced_models || {}) };
+  for (const key of Object.keys(nextSynced)) {
+    if (canonicalProviderName(key) === canon) {
+      delete nextSynced[key];
+    }
+  }
+
+  const nextRecent = (config?.recent_models || []).filter(
+    (item) => canonicalProviderName(item?.provider_id) !== canon
+  );
+  const nextHidden = (config?.hidden_models || []).filter(
+    (item) => getHiddenModelProviderId(item) !== canon
+  );
+
+  const nextDefault =
+    canonicalProviderName(config?.default_provider) === canon
+      ? pickFallbackProvider({ ...config, custom_providers: nextCustom })
+      : canonicalProviderName(config?.default_provider);
+
+  return normalizeWebConfig({
+    ...config,
+    default_provider: nextDefault,
+    custom_providers: nextCustom,
+    synced_models: nextSynced,
+    recent_models: nextRecent,
+    hidden_models: nextHidden,
+  });
+}
+
 export function normalizeWebConfig(raw) {
   const cfg = createEmptyWebConfig();
   if (!raw || typeof raw !== 'object') return cfg;
@@ -183,13 +248,34 @@ export function normalizeWebConfig(raw) {
         provider_id: canonicalProviderName(r.provider_id),
         model_id: String(r.model_id).trim(),
       }))
+      .filter((r) => r.model_id && isRegisteredProvider(cfg, r.provider_id))
       .slice(0, 8);
   }
   if (raw.synced_models && typeof raw.synced_models === 'object') {
-    cfg.synced_models = { ...raw.synced_models };
+    const cleanSynced = {};
+    for (const [pid, list] of Object.entries(raw.synced_models)) {
+      const canon = canonicalProviderName(pid);
+      if (!isRegisteredProvider(cfg, canon) || !Array.isArray(list)) continue;
+      const merged = cleanSynced[canon] ? [...cleanSynced[canon]] : [];
+      const seen = new Set(merged.map((m) => m.toLowerCase()));
+      for (const item of list) {
+        const clean = String(item || '').trim();
+        if (!clean || seen.has(clean.toLowerCase())) continue;
+        seen.add(clean.toLowerCase());
+        merged.push(clean);
+      }
+      if (merged.length > 0) cleanSynced[canon] = merged;
+    }
+    cfg.synced_models = cleanSynced;
   }
   if (Array.isArray(raw.hidden_models)) {
-    cfg.hidden_models = raw.hidden_models;
+    cfg.hidden_models = raw.hidden_models.filter((entry) => {
+      const pid = getHiddenModelProviderId(entry);
+      return !pid || isRegisteredProvider(cfg, pid);
+    });
+  }
+  if (!isRegisteredProvider(cfg, cfg.default_provider)) {
+    cfg.default_provider = pickFallbackProvider(cfg);
   }
   if (raw.language) {
     cfg.language = normalizeLanguageCode(raw.language);

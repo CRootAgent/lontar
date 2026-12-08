@@ -1,5 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 import { tr } from '../core/i18n.js';
+import { getFileExtensionForLang, tokenizeCode } from '../core/syntaxHighlight.js';
+
+let mermaidLoaderPromise = null;
+function loadMermaid() {
+  if (!mermaidLoaderPromise) {
+    mermaidLoaderPromise = import('mermaid').then((mod) => mod.default || mod);
+  }
+  return mermaidLoaderPromise;
+}
 
 function isSafeHttpUrl(raw) {
   try {
@@ -10,9 +21,31 @@ function isSafeHttpUrl(raw) {
   }
 }
 
+function isLikelyInlineMath(expr) {
+  const trimmed = String(expr || '').trim();
+  if (!trimmed || trimmed.includes('\n')) return false;
+  // Avoid matching plain currency amounts like "$100" or "$50.00"
+  if (/^\d[\d,.\s]*$/.test(trimmed)) return false;
+  return true;
+}
+
+function renderKatexHtml(expr, displayMode = false) {
+  try {
+    return katex.renderToString(expr.trim(), {
+      displayMode,
+      throwOnError: false,
+      strict: false,
+      trust: false,
+      output: 'htmlAndMathml',
+    });
+  } catch {
+    return null;
+  }
+}
+
 function renderInlineNodes(text, keyPrefix = 'in') {
   const tokenRegex =
-    /(`[^`\n]+`|\*\*[^*\n]+?\*\*|__[^_\n]+?__|\[[^\]\n]+\]\([^)\s]+\)|\*[^*\n]+?\*)/g;
+    /(`[^`\n]+`|\\\([^)\n]+\\\)|(?<!\\)\$(?!\s)(?:\\\$|[^$\n])+?(?<!\s)\$|\*\*[^*\n]+?\*\*|__[^_\n]+?__|\[[^\]\n]+\]\([^)\s]+\)|\*[^*\n]+?\*)/g;
   const parts = [];
   let lastIndex = 0;
   let match;
@@ -32,6 +65,38 @@ function renderInlineNodes(text, keyPrefix = 'in') {
           {token.slice(1, -1)}
         </code>
       );
+    } else if (token.startsWith('\\(') && token.endsWith('\\)')) {
+      const expr = token.slice(2, -2);
+      const html = renderKatexHtml(expr, false);
+      if (html) {
+        parts.push(
+          <span
+            key={key}
+            className="md-math-inline"
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
+        );
+      } else {
+        parts.push(token);
+      }
+    } else if (token.startsWith('$') && token.endsWith('$') && token.length > 2) {
+      const expr = token.slice(1, -1);
+      if (isLikelyInlineMath(expr)) {
+        const html = renderKatexHtml(expr, false);
+        if (html) {
+          parts.push(
+            <span
+              key={key}
+              className="md-math-inline"
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+          );
+        } else {
+          parts.push(token);
+        }
+      } else {
+        parts.push(token);
+      }
     } else if (
       (token.startsWith('**') && token.endsWith('**')) ||
       (token.startsWith('__') && token.endsWith('__'))
@@ -78,6 +143,7 @@ function splitTopLevelBlocks(text) {
       type: 'code',
       lang: match[1] || 'text',
       content: match[2].replace(/\n$/, ''),
+      closed: true,
     });
     lastIdx = match.index + match[0].length;
   }
@@ -93,6 +159,7 @@ function splitTopLevelBlocks(text) {
         type: 'code',
         lang: openFence[1] || 'text',
         content: openFence[2],
+        closed: false,
       });
     } else {
       blocks.push({ type: 'markdown', content: tail });
@@ -114,7 +181,74 @@ function isTableSeparator(line) {
   return /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/.test(line.trim());
 }
 
-function MarkdownProseChunk({ content, keyBase }) {
+function MarkdownTableBlock({ headers, rows, keyBase, start, language }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyTable = async () => {
+    const lines = [
+      headers.join('\t'),
+      ...rows.map((row) => headers.map((_, idx) => row[idx] || '').join('\t')),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Ignore clipboard failures in restricted contexts.
+    }
+  };
+
+  return (
+    <div className="md-table-card">
+      <div className="md-table-bar">
+        <span className="md-table-meta">
+          {headers.length} × {rows.length}
+        </span>
+        <button type="button" className="msg-code-copy" onClick={handleCopyTable}>
+          {copied ? tr(language, 'copiedBtn') : tr(language, 'copyTableBtn')}
+        </button>
+      </div>
+      <div className="md-table-wrap">
+        <table className="md-table">
+          <thead>
+            <tr>
+              {headers.map((h, hIdx) => (
+                <th key={hIdx}>{renderInlineNodes(h, `${keyBase}-th-${start}-${hIdx}`)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, rIdx) => (
+              <tr key={rIdx}>
+                {headers.map((_, cIdx) => (
+                  <td key={cIdx}>
+                    {renderInlineNodes(row[cIdx] || '', `${keyBase}-td-${start}-${rIdx}-${cIdx}`)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function MathDisplayBlock({ expr }) {
+  const html = useMemo(() => renderKatexHtml(expr, true), [expr]);
+  if (!html) {
+    return (
+      <pre className="msg-code-block">
+        <code>{expr}</code>
+      </pre>
+    );
+  }
+  return (
+    <div className="md-math-block" dangerouslySetInnerHTML={{ __html: html }} />
+  );
+}
+
+function MarkdownProseChunk({ content, keyBase, language }) {
   const lines = content.split('\n');
   const elements = [];
   let i = 0;
@@ -126,6 +260,54 @@ function MarkdownProseChunk({ content, keyBase }) {
     if (!trimmed) {
       i += 1;
       continue;
+    }
+
+    // Display math block: $$ ... $$ or \[ ... \]
+    if (trimmed.startsWith('$$') || trimmed.startsWith('\\[')) {
+      const isDollar = trimmed.startsWith('$$');
+      const openDelim = isDollar ? '$$' : '\\[';
+      const closeDelim = isDollar ? '$$' : '\\]';
+      const start = i;
+      const afterOpen = trimmed.slice(openDelim.length);
+      if (afterOpen.includes(closeDelim) && afterOpen.trim().endsWith(closeDelim)) {
+        const inner = afterOpen.slice(0, afterOpen.lastIndexOf(closeDelim)).trim();
+        if (inner) {
+          elements.push(<MathDisplayBlock key={`${keyBase}-math-${start}`} expr={inner} />);
+          i += 1;
+          continue;
+        }
+      } else {
+        const mathLines = [];
+        if (afterOpen.trim()) mathLines.push(afterOpen);
+        i += 1;
+        let closed = false;
+        while (i < lines.length) {
+          const cur = lines[i];
+          const closeIdx = cur.indexOf(closeDelim);
+          if (closeIdx !== -1) {
+            const before = cur.slice(0, closeIdx);
+            if (before.trim()) mathLines.push(before);
+            i += 1;
+            closed = true;
+            break;
+          }
+          mathLines.push(cur);
+          i += 1;
+        }
+        const expr = mathLines.join('\n').trim();
+        if (expr && closed) {
+          elements.push(<MathDisplayBlock key={`${keyBase}-math-${start}`} expr={expr} />);
+          continue;
+        }
+        if (expr) {
+          elements.push(
+            <p key={`${keyBase}-math-raw-${start}`} className="md-p">
+              {`${openDelim}\n${expr}`}
+            </p>
+          );
+          continue;
+        }
+      }
     }
 
     if (/^(---|\*\*\*|___)$/.test(trimmed)) {
@@ -178,28 +360,14 @@ function MarkdownProseChunk({ content, keyBase }) {
         i += 1;
       }
       elements.push(
-        <div key={`${keyBase}-tbl-${start}`} className="md-table-wrap">
-          <table className="md-table">
-            <thead>
-              <tr>
-                {headers.map((h, hIdx) => (
-                  <th key={hIdx}>{renderInlineNodes(h, `${keyBase}-th-${start}-${hIdx}`)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, rIdx) => (
-                <tr key={rIdx}>
-                  {headers.map((_, cIdx) => (
-                    <td key={cIdx}>
-                      {renderInlineNodes(row[cIdx] || '', `${keyBase}-td-${start}-${rIdx}-${cIdx}`)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <MarkdownTableBlock
+          key={`${keyBase}-tbl-${start}`}
+          headers={headers}
+          rows={rows}
+          keyBase={keyBase}
+          start={start}
+          language={language}
+        />
       );
       continue;
     }
@@ -243,7 +411,7 @@ function MarkdownProseChunk({ content, keyBase }) {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^(#{1,4}\s+|[-*+]\s+|\d+\.\s+|>\s?|---|\*\*\*|___)/.test(lines[i].trim()) &&
+      !/^(#{1,4}\s+|[-*+]\s+|\d+\.\s+|>\s?|---|\*\*\*|___|\$\$|\\\[)/.test(lines[i].trim()) &&
       !(lines[i].includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
     ) {
       paraLines.push(lines[i]);
@@ -259,8 +427,119 @@ function MarkdownProseChunk({ content, keyBase }) {
   return <>{elements}</>;
 }
 
+function MermaidFenceBlock({ content, language, closed, streaming }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const [viewMode, setViewMode] = useState('diagram');
+  const [svgHtml, setSvgHtml] = useState('');
+  const [renderError, setRenderError] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!closed || streaming || !content.trim()) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const mermaid = await loadMermaid();
+        const isLight =
+          typeof document !== 'undefined' &&
+          document.documentElement.dataset.theme === 'light';
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          theme: isLight ? 'default' : 'dark',
+        });
+        const { svg } = await mermaid.render(`lontar-mmd-${uid}-${Date.now()}`, content.trim());
+        if (!cancelled) {
+          setSvgHtml(svg);
+          setRenderError('');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setSvgHtml('');
+          setRenderError(err?.message || 'Sintaks Mermaid belum lengkap.');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [content, closed, streaming, uid]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
+  const handleDownloadSvg = () => {
+    if (!svgHtml) return;
+    const blob = new Blob([svgHtml], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'lontar-diagram.svg';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="msg-code-wrap mermaid-card">
+      <div className="msg-code-bar">
+        <span className="msg-code-lang">mermaid</span>
+        <div className="msg-code-actions">
+          {svgHtml && (
+            <>
+              <button
+                type="button"
+                className={`msg-code-copy ${viewMode === 'diagram' ? 'active' : ''}`}
+                onClick={() => setViewMode('diagram')}
+              >
+                {tr(language, 'mermaidDiagramTab')}
+              </button>
+              <button
+                type="button"
+                className={`msg-code-copy ${viewMode === 'code' ? 'active' : ''}`}
+                onClick={() => setViewMode('code')}
+              >
+                {tr(language, 'mermaidCodeTab')}
+              </button>
+              <button type="button" className="msg-code-copy" onClick={handleDownloadSvg}>
+                {tr(language, 'downloadSvgBtn')}
+              </button>
+            </>
+          )}
+          <button type="button" className="msg-code-copy" onClick={handleCopy}>
+            {copied ? tr(language, 'copiedBtn') : tr(language, 'copyCodeBtn')}
+          </button>
+        </div>
+      </div>
+
+      {viewMode === 'diagram' && svgHtml ? (
+        <div
+          className="mermaid-canvas"
+          dangerouslySetInnerHTML={{ __html: svgHtml }}
+        />
+      ) : (
+        <>
+          {renderError && closed && !streaming && (
+            <p className="mermaid-error-note">{renderError}</p>
+          )}
+          <pre className="msg-code-block">
+            <code>{content}</code>
+          </pre>
+        </>
+      )}
+    </div>
+  );
+}
+
 function CodeFenceBlock({ lang, content, language }) {
   const [copied, setCopied] = useState(false);
+  const tokens = useMemo(() => tokenizeCode(content, lang), [content, lang]);
 
   const handleCopy = async () => {
     try {
@@ -272,16 +551,42 @@ function CodeFenceBlock({ lang, content, language }) {
     }
   };
 
+  const handleDownload = () => {
+    const ext = getFileExtensionForLang(lang);
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lontar-snippet.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="msg-code-wrap">
       <div className="msg-code-bar">
         <span className="msg-code-lang">{lang || 'code'}</span>
-        <button type="button" className="msg-code-copy" onClick={handleCopy}>
-          {copied ? tr(language, 'copiedBtn') : tr(language, 'copyCodeBtn')}
-        </button>
+        <div className="msg-code-actions">
+          <button type="button" className="msg-code-copy" onClick={handleDownload}>
+            {tr(language, 'downloadCodeBtn')}
+          </button>
+          <button type="button" className="msg-code-copy" onClick={handleCopy}>
+            {copied ? tr(language, 'copiedBtn') : tr(language, 'copyCodeBtn')}
+          </button>
+        </div>
       </div>
       <pre className="msg-code-block">
-        <code>{content}</code>
+        <code>
+          {tokens.map((tok, i) =>
+            tok.type === 'plain' ? (
+              tok.text
+            ) : (
+              <span key={i} className={`tok-${tok.type}`}>
+                {tok.text}
+              </span>
+            )
+          )}
+        </code>
       </pre>
     </div>
   );
@@ -303,9 +608,19 @@ export default function MarkdownContent({ text, thinking = '', streaming = false
 
       {blocks.map((block, idx) =>
         block.type === 'code' ? (
-          <CodeFenceBlock key={idx} lang={block.lang} content={block.content} language={language} />
+          String(block.lang || '').toLowerCase() === 'mermaid' ? (
+            <MermaidFenceBlock
+              key={idx}
+              content={block.content}
+              language={language}
+              closed={block.closed !== false}
+              streaming={streaming}
+            />
+          ) : (
+            <CodeFenceBlock key={idx} lang={block.lang} content={block.content} language={language} />
+          )
         ) : (
-          <MarkdownProseChunk key={idx} content={block.content} keyBase={`b-${idx}`} />
+          <MarkdownProseChunk key={idx} content={block.content} keyBase={`b-${idx}`} language={language} />
         )
       )}
 

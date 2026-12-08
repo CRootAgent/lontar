@@ -6,6 +6,7 @@ import {
   normalizeCustomBaseUrl,
   normalizeOllamaUrl,
   normalizeWebConfig,
+  removeCustomProvider,
 } from '../core/storage';
 import { checkBrowserCorsSupport, fetchProviderModels } from '../core/providers';
 import { LANGUAGES, normalizeLanguageCode, tr } from '../core/i18n';
@@ -57,6 +58,7 @@ export default function ConfigModal({
 
   // Live /models lookup state per providerId
   const [fetchingProvider, setFetchingProvider] = useState('');
+  const [expandedProviders, setExpandedProviders] = useState({});
 
   useEffect(() => {
     if (open) {
@@ -165,17 +167,10 @@ export default function ConfigModal({
   };
 
   const handleRemoveCustom = (name) => {
-    const nextCustom = { ...(draft.custom_providers || {}) };
-    delete nextCustom[name];
-    const nextDefault =
-      draft.default_provider === name ? 'groq' : canonicalProviderName(draft.default_provider);
-    const updated = normalizeWebConfig({
-      ...draft,
-      default_provider: nextDefault,
-      custom_providers: nextCustom,
-    });
+    const updated = removeCustomProvider(draft, name);
     setDraft(updated);
     onSaveConfig(updated, false);
+    onNotify(`Endpoint kustom '${name}' dan daftar modelnya dihapus.`, 'success');
   };
 
   const handleFetchModels = async (providerId) => {
@@ -238,7 +233,7 @@ export default function ConfigModal({
             if (e.target === e.currentTarget) onClose();
           }}
         >
-          <div className="modal-content modal-enter-anim">
+          <div className="modal-content modal-content-config modal-enter-anim">
         <div className="modal-header">
           <h2 id="modal-config-title">Pengaturan API, Bahasa &amp; Sync Lontar</h2>
           <button
@@ -510,7 +505,7 @@ export default function ConfigModal({
                         </div>
                       ) : discovered.length > 0 && (
                         <div className="synced-model-chips">
-                          {discovered.slice(0, 12).map((mid) => (
+                          {(expandedProviders[def.id] ? discovered : discovered.slice(0, 12)).map((mid) => (
                             <button
                               key={mid}
                               type="button"
@@ -523,6 +518,22 @@ export default function ConfigModal({
                               {mid}
                             </button>
                           ))}
+                          {discovered.length > 12 && (
+                            <button
+                              type="button"
+                              className="model-chip-btn model-chip-more"
+                              onClick={() =>
+                                setExpandedProviders((prev) => ({
+                                  ...prev,
+                                  [def.id]: !prev[def.id],
+                                }))
+                              }
+                            >
+                              {expandedProviders[def.id]
+                                ? tr(lang, 'collapseModels')
+                                : tr(lang, 'showAllModels', { count: discovered.length - 12 })}
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -636,7 +647,10 @@ export default function ConfigModal({
                       <code className="mono-sm">{cp.base_url}</code>
                       {(draft.synced_models?.[cp.name] || []).length > 0 && (
                         <div className="synced-model-chips">
-                          {draft.synced_models[cp.name].slice(0, 12).map((mid) => (
+                          {(expandedProviders[cp.name]
+                            ? draft.synced_models[cp.name]
+                            : draft.synced_models[cp.name].slice(0, 12)
+                          ).map((mid) => (
                             <button
                               key={mid}
                               type="button"
@@ -655,6 +669,24 @@ export default function ConfigModal({
                               {mid}
                             </button>
                           ))}
+                          {draft.synced_models[cp.name].length > 12 && (
+                            <button
+                              type="button"
+                              className="model-chip-btn model-chip-more"
+                              onClick={() =>
+                                setExpandedProviders((prev) => ({
+                                  ...prev,
+                                  [cp.name]: !prev[cp.name],
+                                }))
+                              }
+                            >
+                              {expandedProviders[cp.name]
+                                ? tr(lang, 'collapseModels')
+                                : tr(lang, 'showAllModels', {
+                                    count: draft.synced_models[cp.name].length - 12,
+                                  })}
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>

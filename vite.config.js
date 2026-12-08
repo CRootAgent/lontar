@@ -11,6 +11,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           motion: ['motion'],
+          katex: ['katex'],
         },
       },
     },

@@ -31,6 +31,19 @@
   --color-plan: #FBBF24;
   --color-study: #4ADE80;
 
+  /* Syntax Highlighting (Dark Carbon Ash - WCAG AA >= 4.5:1 on #0B0C0E) */
+  --syn-plain: #E5E7EB;
+  --syn-kw: #F2917B;
+  --syn-type: #E5C79C;
+  --syn-str: #86EFAC;
+  --syn-num: #FBBF24;
+  --syn-com: #8B93A3;
+  --syn-fn: #7DD3FC;
+  --syn-attr: #C4B5FD;
+  --syn-add: #4ADE80;
+  --syn-del: #F87171;
+  --syn-meta: #7DD3FC;
+
   /* Self-hosted Font Stacks */
   --font-display: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-body: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -80,4 +93,17 @@
   --color-build: #0284C7;
   --color-plan: #B45309;
   --color-study: #15803D;
+
+  /* Syntax Highlighting (Warm Parchment Light - WCAG AA >= 4.5:1 on #F4EFE7) */
+  --syn-plain: #1F242D;
+  --syn-kw: #B83D25;
+  --syn-type: #8A530F;
+  --syn-str: #166534;
+  --syn-num: #9A3412;
+  --syn-com: #5E5A52;
+  --syn-fn: #0369A1;
+  --syn-attr: #6D28D9;
+  --syn-add: #15803D;
+  --syn-del: #B91C1C;
+  --syn-meta: #0369A1;
 }

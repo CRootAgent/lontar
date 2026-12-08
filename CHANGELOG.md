@@ -2,6 +2,20 @@
 
 Catatan perubahan resmi untuk klien web Lontar (`CRootAgent/lontar`).
 
+## v3.3
+
+### Perbaikan Bug & Tata Letak
+- Menghapus endpoint kustom kini ikut membersihkan seluruh model terkait di `synced_models`, `recent_models`, dan `hidden_models` (sekaligus membersihkan sisa model yatim saat memuat konfigurasi lama) sehingga model endpoint yang sudah dihapus tidak lagi muncul di daftar pilihan.
+- Menghapus pemilih bahasa dan tombol `Impor lontar1.` dari footer sidebar agar lebih ringkas; keduanya tetap tersedia di modal Pengaturan (`Bahasa & Agen` dan `Sinkronisasi lontar1.`).
+- Mengunci dimensi modal Pengaturan dan Legal (`height` tetap + `scrollbar-gutter: stable`) agar ukuran dialog tidak melompat saat berpindah antar tab.
+- Menambahkan tombol `Tampilkan semua (+N)` / `Ringkas daftar` pada chip `/models` di Pengaturan agar daftar model panjang tidak terpotong diam-diam di 12 item pertama.
+
+### Fitur Baru (Wave 2: Kualitas Baca & Pencarian Model)
+- Pemilih model dengan kotak pencarian langsung (`ModelPicker`) menggantikan `<select>` bawaan, mendukung pencarian nama model/provider dan navigasi papan ketik.
+- Syntax highlighting kode multi-bahasa (tema gelap dan terang WCAG AA) plus tombol `Unduh` cuplikan dengan ekstensi otomatis di tiap blok kode.
+- Perenderan rumus matematika KaTeX (`$...$` inline & `$$...$$` display) serta diagram Mermaid (` ```mermaid `) dengan toggle `Diagram`/`Kode` dan `Unduh SVG`.
+- Tombol `Salin tabel` (format TSV siap tempel ke spreadsheet/dokumen) di setiap tabel Markdown.
+
 ## v3.2
 
 ### Perbaikan Stabilitas & Pengalaman Pakai

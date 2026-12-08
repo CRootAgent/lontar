@@ -808,7 +808,6 @@ export default function App() {
                 onDeleteSession={handleDeleteSession}
                 onExportSession={handleExportSessionMd}
                 onSelectProviderModel={handleSelectProviderModel}
-                onSelectLanguage={handleSelectLanguage}
                 onOpenConfig={(tab) => setConfigModal({ open: true, tab: tab || 'sync', importText: '' })}
                 onOpenLegal={(tab) => {
                   setLegalModal({ open: true, tab: tab || 'privacy' });

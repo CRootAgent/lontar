@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BUILTIN_DEFAULTS,
+  isRegisteredProvider,
   loadWebConfig,
   mergeSyncedModels,
   normalizeWebConfig,
   recordRecentModel,
+  removeCustomProvider,
   resolveProviderEndpointUrl,
   saveWebConfig,
   sortSessionsWithPins,
@@ -87,4 +89,51 @@ test('resolves custom provider endpoints and keeps pinned sessions first', () =>
     sorted.map((s) => s.id),
     ['s2', 's4', 's1', 's3']
   );
+});
+
+test('removing custom provider purges its synced, recent, and hidden models and resets default', () => {
+  const initial = normalizeWebConfig({
+    default_provider: 'sumopod',
+    providers: {
+      gemini: { api_key: 'AIza-active', model: 'gemini-2.5-flash' },
+    },
+    custom_providers: {
+      sumopod: {
+        name: 'sumopod',
+        base_url: 'https://ai.sumopod.com/v1',
+        api_key: 'sk-sumo',
+        model: 'gpt-4o-mini',
+      },
+    },
+    synced_models: {
+      sumopod: ['gpt-4o-mini', 'claude-3-7-sonnet'],
+      gemini: ['gemini-2.5-flash'],
+    },
+    recent_models: [
+      { provider_id: 'sumopod', model_id: 'gpt-4o-mini' },
+      { provider_id: 'gemini', model_id: 'gemini-2.5-flash' },
+    ],
+    hidden_models: [{ provider_id: 'sumopod', model_id: 'gpt-4o-mini' }],
+  });
+
+  const cleaned = removeCustomProvider(initial, 'sumopod');
+  assert.equal(cleaned.custom_providers.sumopod, undefined);
+  assert.equal(cleaned.synced_models.sumopod, undefined);
+  assert.deepEqual(cleaned.synced_models.gemini, ['gemini-2.5-flash']);
+  assert.deepEqual(cleaned.recent_models, [
+    { provider_id: 'gemini', model_id: 'gemini-2.5-flash' },
+  ]);
+  assert.deepEqual(cleaned.hidden_models, []);
+  assert.equal(cleaned.default_provider, 'gemini');
+  assert.equal(isRegisteredProvider(cleaned, 'sumopod'), false);
+
+  // Also ensure normalizeWebConfig strips orphaned models left over from older versions
+  const legacyOrphaned = normalizeWebConfig({
+    default_provider: 'deleted-ep',
+    synced_models: { 'deleted-ep': ['ghost-model'], groq: ['llama-3.3-70b-versatile'] },
+    recent_models: [{ provider_id: 'deleted-ep', model_id: 'ghost-model' }],
+  });
+  assert.equal(legacyOrphaned.synced_models['deleted-ep'], undefined);
+  assert.deepEqual(legacyOrphaned.recent_models, []);
+  assert.equal(legacyOrphaned.default_provider, 'groq');
 });

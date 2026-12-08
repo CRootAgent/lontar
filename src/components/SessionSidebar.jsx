@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { BUILTIN_DEFAULTS, canonicalProviderName } from '../core/storage';
-import { checkBrowserCorsSupport } from '../core/providers';
-import { LANGUAGES, normalizeLanguageCode, tr } from '../core/i18n';
+import { canonicalProviderName } from '../core/storage';
+import { normalizeLanguageCode, tr } from '../core/i18n';
 import LontarLogo from './LontarLogo';
+import ModelPicker from './ModelPicker';
 
 export default function SessionSidebar({
   config,
@@ -26,7 +26,6 @@ export default function SessionSidebar({
   onDeleteSession,
   onExportSession,
   onSelectProviderModel,
-  onSelectLanguage,
   onOpenConfig,
   onOpenLegal,
   onCloseSidebar,
@@ -81,39 +80,6 @@ export default function SessionSidebar({
   }, [sessions, debouncedQuery]);
 
   const activeProv = canonicalProviderName(config.default_provider);
-  const currentSelectValue = `${activeProv}::${activeModelId}`;
-  const customList = Object.values(config.custom_providers || {});
-  const syncedEntries = Object.entries(config.synced_models || {});
-  const hiddenSet = new Set(
-    (config.hidden_models || [])
-      .map((h) => {
-        if (h && typeof h === 'object') {
-          const pid = canonicalProviderName(h.provider_id || h.providerId);
-          const mid = String(h.model_id || h.modelId || '').trim();
-          return pid && mid ? `${pid}::${mid}`.toLowerCase() : mid.toLowerCase();
-        }
-        return String(h || '').trim().toLowerCase();
-      })
-      .filter(Boolean)
-  );
-  const isModelHidden = (provId, modelId) => {
-    const canon = canonicalProviderName(provId);
-    const key1 = `${canon}::${modelId}`.toLowerCase();
-    const key2 = `${canon}:${modelId}`.toLowerCase();
-    const key3 = String(modelId || '').toLowerCase();
-    return hiddenSet.has(key1) || hiddenSet.has(key2) || hiddenSet.has(key3);
-  };
-
-  const knownOptionValues = new Set([
-    ...(config.recent_models || []).map((r) => `${r.provider_id}::${r.model_id}`),
-    ...Object.values(BUILTIN_DEFAULTS).map(
-      (def) => `${def.id}::${config.providers[def.id]?.model || def.model}`
-    ),
-    ...customList.map((cp) => `${cp.name}::${cp.model}`),
-    ...syncedEntries.flatMap(([pid, models]) =>
-      (Array.isArray(models) ? models : []).map((m) => `${canonicalProviderName(pid)}::${m}`)
-    ),
-  ]);
 
   const handleRenameClick = (sess) => {
     setEditingId(sess.id);
@@ -379,109 +345,13 @@ export default function SessionSidebar({
             <label htmlFor="select-active-model" className="sidebar-control-label">
               Model &amp; Provider
             </label>
-            <select
-              id="select-active-model"
-              className="form-control sidebar-select"
-              value={currentSelectValue}
-              onChange={(e) => {
-                const [prov, ...rest] = e.target.value.split('::');
-                onSelectProviderModel(prov, rest.join('::'));
-              }}
-            >
-              {!knownOptionValues.has(currentSelectValue) && (
-                <option value={currentSelectValue}>
-                  {activeProv}: {activeModelId}
-                </option>
-              )}
-
-              {config.recent_models.filter((item) => !isModelHidden(item.provider_id, item.model_id)).length > 0 && (
-                <optgroup label="Recent Models">
-                  {config.recent_models
-                    .filter((item) => !isModelHidden(item.provider_id, item.model_id))
-                    .map((item) => (
-                    <option
-                      key={`recent::${item.provider_id}::${item.model_id}`}
-                      value={`${item.provider_id}::${item.model_id}`}
-                    >
-                      {item.model_id} [{item.provider_id}]
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-
-              <optgroup label="Provider Bawaan">
-                {Object.values(BUILTIN_DEFAULTS).map((def) => {
-                  const curModel = config.providers[def.id]?.model || def.model;
-                  if (isModelHidden(def.id, curModel) && `${def.id}::${curModel}` !== currentSelectValue) {
-                    return null;
-                  }
-                  const hasKey = Boolean(config.providers[def.id]?.api_key);
-                  const cors = checkBrowserCorsSupport(def.id, config.providers[def.id]?.base_url);
-                  const statusTxt = !cors.supported
-                    ? cors.badge
-                    : hasKey
-                      ? 'Terhubung'
-                      : 'Belum diset';
-                  return (
-                    <option key={def.id} value={`${def.id}::${curModel}`}>
-                      {def.id}: {curModel} ({statusTxt})
-                    </option>
-                  );
-                })}
-              </optgroup>
-
-              {syncedEntries.some(([pid, models]) =>
-                Array.isArray(models) && models.some((m) => !isModelHidden(pid, m))
-              ) && (
-                <optgroup label="Model Tersinkron (/models)">
-                  {syncedEntries.flatMap(([pid, models]) => {
-                    const canon = canonicalProviderName(pid);
-                    return (Array.isArray(models) ? models : [])
-                      .filter((m) => !isModelHidden(canon, m))
-                      .map((m) => (
-                      <option key={`sync::${canon}::${m}`} value={`${canon}::${m}`}>
-                        {canon}: {m}
-                      </option>
-                    ));
-                  })}
-                </optgroup>
-              )}
-
-              {customList.length > 0 && (
-                <optgroup label="Endpoint Kustom">
-                  {customList.map((cp) => (
-                    <option key={cp.name} value={`${cp.name}::${cp.model}`}>
-                      {cp.name}: {cp.model}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </div>
-
-          <div className="sidebar-control-row">
-            <select
-              id="select-ui-language"
-              className="form-control sidebar-lang-select"
-              aria-label={tr(lang, 'langHeading')}
-              value={lang}
-              onChange={(e) => onSelectLanguage(e.target.value)}
-            >
-              {LANGUAGES.map((entry) => (
-                <option key={entry.code} value={entry.code}>
-                  {entry.code.toUpperCase()} · {entry.nativeName}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              id="btn-sidebar-import"
-              className="btn btn-outline sidebar-sync-btn"
-              onClick={() => onOpenConfig('sync')}
-            >
-              Impor lontar1.
-            </button>
+            <ModelPicker
+              config={config}
+              activeProvider={activeProv}
+              activeModelId={activeModelId}
+              lang={lang}
+              onSelectProviderModel={onSelectProviderModel}
+            />
           </div>
 
           <span
