@@ -29,13 +29,48 @@ function warmCrootModules() {
 
 warmCrootModules();
 
+export function readCrootEnvelope(rawText) {
+  if (!rawText) return null;
+  try {
+    const parsed = JSON.parse(rawText);
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      Object.prototype.hasOwnProperty.call(parsed, 'value') &&
+      Object.prototype.hasOwnProperty.call(parsed, 'expiresAt')
+    ) {
+      if (parsed.expiresAt !== null && Date.now() > Number(parsed.expiresAt)) {
+        return { expired: true, value: null };
+      }
+      return { expired: false, value: parsed.value };
+    }
+    return { expired: false, value: parsed };
+  } catch {
+    return null;
+  }
+}
+
+export function writeCrootEnvelope(value) {
+  return JSON.stringify({ value, expiresAt: null });
+}
+
 export function crootGetLocal(key) {
   if (storageModule && typeof storageModule.getLocal === 'function') {
-    return storageModule.getLocal(key);
+    const wrapped = storageModule.getLocal(key);
+    if (wrapped !== null && wrapped !== undefined) {
+      return wrapped;
+    }
   }
   try {
     const raw = window.localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
+    const decoded = readCrootEnvelope(raw);
+    if (!decoded) return null;
+    if (decoded.expired) {
+      window.localStorage.removeItem(key);
+      return null;
+    }
+    return decoded.value;
   } catch {
     return null;
   }
@@ -43,13 +78,16 @@ export function crootGetLocal(key) {
 
 export function crootSetLocal(key, value) {
   if (storageModule && typeof storageModule.setLocal === 'function') {
+    if ((value === null || value === undefined) && typeof storageModule.deleteLocal === 'function') {
+      return storageModule.deleteLocal(key);
+    }
     return storageModule.setLocal(key, value);
   }
   try {
     if (value === null || value === undefined) {
       window.localStorage.removeItem(key);
     } else {
-      window.localStorage.setItem(key, JSON.stringify(value));
+      window.localStorage.setItem(key, writeCrootEnvelope(value));
     }
   } catch {
     // Ignore storage quota or private browsing errors

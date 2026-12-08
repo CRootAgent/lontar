@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { BUILTIN_DEFAULTS, canonicalProviderName } from '../core/storage';
 import { checkBrowserCorsSupport } from '../core/providers';
@@ -8,6 +8,8 @@ import LontarLogo from './LontarLogo';
 export default function SessionSidebar({
   config,
   activeModelId,
+  activeEndpointUrl = '',
+  sessionUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
   sessions,
   activeSessionId,
   defaultProvider,
@@ -18,6 +20,7 @@ export default function SessionSidebar({
   sidebarOpen,
   onSelectSession,
   onNewSession,
+  onTogglePinSession,
   onRenameSession,
   onDeleteSession,
   onExportSession,
@@ -31,8 +34,33 @@ export default function SessionSidebar({
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [openMenuId, setOpenMenuId] = useState(null);
+  const [menuOpenUp, setMenuOpenUp] = useState(false);
+  const sessionListRef = useRef(null);
   const prefersReducedMotion = useReducedMotion();
   const lang = normalizeLanguageCode(language);
+
+  useEffect(() => {
+    if (!openMenuId) return undefined;
+    const onPointerDown = (e) => {
+      if (!e.target?.closest?.('.session-menu-wrap')) {
+        setOpenMenuId(null);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setOpenMenuId(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuId]);
+
+  useEffect(() => {
+    if (!sidebarOpen) setOpenMenuId(null);
+  }, [sidebarOpen]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(searchQuery), 180);
@@ -156,7 +184,7 @@ export default function SessionSidebar({
           </div>
         )}
 
-        <div id="session-list" className="session-list">
+        <div id="session-list" ref={sessionListRef} className="session-list">
           {filteredSessions.length === 0 ? (
             <p className="field-help" style={{ padding: '0.5rem' }}>
               {tr(lang, 'emptySessionSearch')}
@@ -164,8 +192,9 @@ export default function SessionSidebar({
           ) : (
             filteredSessions.map((sess) => {
               const isActive = sess.id === activeSessionId;
+              const isMenuOpen = openMenuId === sess.id;
               return (
-                <div key={sess.id} className="session-row">
+                <div key={sess.id} className={`session-row ${isMenuOpen ? 'menu-open' : ''}`}>
                   {editingId === sess.id ? (
                     <form
                       className="session-rename-form"
@@ -208,32 +237,111 @@ export default function SessionSidebar({
                     <>
                       <button
                         type="button"
-                        className={`session-item ${isActive ? 'active' : ''}`}
+                        className={`session-item ${isActive ? 'active' : ''} ${sess.pinned ? 'is-pinned' : ''}`}
                         onClick={() => onSelectSession(sess.id)}
                       >
-                        <span className="session-item-title">{sess.name || 'Sesi'}</span>
+                        <span className="session-item-title">
+                          {sess.pinned && (
+                            <span className="session-pin-tag" aria-label={tr(lang, 'pinnedBadge')}>
+                              PIN
+                            </span>
+                          )}
+                          {sess.name || 'Sesi'}
+                        </span>
                         <span className="session-item-meta tabular">
                           {(sess.messages || []).length} ({sess.provider || defaultProvider})
                         </span>
                       </button>
-                      <button
-                        type="button"
-                        className="session-action-btn"
-                        title="Ubah nama sesi"
-                        aria-label={`Ubah nama ${sess.name || 'sesi'}`}
-                        onClick={() => handleRenameClick(sess)}
-                      >
-                        ✎
-                      </button>
-                      <button
-                        type="button"
-                        className="session-del-btn"
-                        title={tr(lang, 'deleteConfirm')}
-                        aria-label={`${tr(lang, 'deleteConfirm')} ${sess.name || 'sesi'}`}
-                        onClick={() => onDeleteSession(sess.id)}
-                      >
-                        ×
-                      </button>
+                      <div className="session-menu-wrap">
+                        <button
+                          type="button"
+                          className={`session-action-btn session-more-btn ${isMenuOpen ? 'open' : ''}`}
+                          title={tr(lang, 'sessionActions')}
+                          aria-label={`${tr(lang, 'sessionActions')} ${sess.name || 'sesi'}`}
+                          aria-haspopup="menu"
+                          aria-expanded={isMenuOpen}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (isMenuOpen) {
+                              setOpenMenuId(null);
+                              return;
+                            }
+                            const listEl = sessionListRef.current;
+                            if (listEl) {
+                              const listRect = listEl.getBoundingClientRect();
+                              const btnRect = e.currentTarget.getBoundingClientRect();
+                              const spaceBelow = listRect.bottom - btnRect.bottom;
+                              const spaceAbove = btnRect.top - listRect.top;
+                              setMenuOpenUp(spaceBelow < 148 && spaceAbove > 148);
+                            } else {
+                              setMenuOpenUp(false);
+                            }
+                            setOpenMenuId(sess.id);
+                          }}
+                        >
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                            <circle cx="12" cy="5" r="1.75" />
+                            <circle cx="12" cy="12" r="1.75" />
+                            <circle cx="12" cy="19" r="1.75" />
+                          </svg>
+                        </button>
+
+                        {isMenuOpen && (
+                          <div
+                            className={`session-menu-dropdown ${menuOpenUp ? 'menu-up' : ''}`}
+                            role="menu"
+                            aria-label={`${tr(lang, 'sessionActions')} ${sess.name || 'sesi'}`}
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={`session-menu-item ${sess.pinned ? 'is-pinned' : ''}`}
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onTogglePinSession(sess.id);
+                              }}
+                            >
+                              <svg viewBox="0 0 24 24" width="14" height="14" fill={sess.pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M12 17v5" />
+                                <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+                              </svg>
+                              <span>{tr(lang, sess.pinned ? 'unpinSession' : 'pinSession')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="session-menu-item"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                handleRenameClick(sess);
+                              }}
+                            >
+                              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                              </svg>
+                              <span>{tr(lang, 'renameSession')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="session-menu-item danger"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onDeleteSession(sess.id);
+                              }}
+                            >
+                              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                <path d="M10 11v6" />
+                                <path d="M14 11v6" />
+                              </svg>
+                              <span>{tr(lang, 'deleteSession')}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </>
                   )}
                 </div>
@@ -349,6 +457,24 @@ export default function SessionSidebar({
           >
             {statusLabel} · Failover: {autoFailover ? 'ON' : 'OFF'}
           </span>
+
+          <button
+            type="button"
+            className="sidebar-telemetry-pill tabular"
+            title={activeEndpointUrl || 'Endpoint API'}
+            onClick={() => onOpenConfig('providers')}
+          >
+            <span className="telemetry-line">
+              {tr(lang, 'endpointLabel')}: {activeEndpointUrl || '-'}
+            </span>
+            <span className="telemetry-line">
+              {tr(lang, 'tokenSessionTotal', {
+                total: (sessionUsage?.totalTokens || 0).toLocaleString('id-ID'),
+                prompt: (sessionUsage?.promptTokens || 0).toLocaleString('id-ID'),
+                completion: (sessionUsage?.completionTokens || 0).toLocaleString('id-ID'),
+              })}
+            </span>
+          </button>
 
           <button
             type="button"

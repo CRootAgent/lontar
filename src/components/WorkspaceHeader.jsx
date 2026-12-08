@@ -108,9 +108,9 @@ export default function WorkspaceHeader({
         <button
           type="button"
           id="btn-topbar-compact"
-          className="btn btn-outline mode-compact-btn"
-          disabled={isBusy || !canCompact}
-          title={canCompact ? 'Ringkas percakapan (/compact)' : 'Minimal 5 pesan untuk meringkas'}
+          className={`btn btn-outline mode-compact-btn ${canCompact ? '' : 'is-dimmed'}`}
+          disabled={isBusy}
+          title={canCompact ? 'Ringkas percakapan (/compact)' : 'Minimal 2 pesan percakapan untuk meringkas'}
           onClick={onCompactSession}
         >
           Ringkas

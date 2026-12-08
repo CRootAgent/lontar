@@ -109,6 +109,23 @@ test('processes source/text files and rejects unsupported binary files cleanly',
   const parsedSvg = await processSelectedFile(svgFile);
   assert.equal(parsedSvg.kind, 'text');
   assert.ok(parsedSvg.text.includes('<svg'));
+
+  const audioFile = new File([new Uint8Array([0x49, 0x44, 0x33, 0x03])], 'suara.mp3', {
+    type: 'audio/mpeg',
+  });
+  const parsedAudio = await processSelectedFile(audioFile);
+  assert.equal(parsedAudio.kind, 'audio');
+  assert.equal(parsedAudio.mimeType, 'audio/mpeg');
+  assert.equal(parsedAudio.audioFormat, 'mp3');
+  assert.ok(parsedAudio.base64.length > 0);
+
+  const videoFile = new File([new Uint8Array([0x00, 0x00, 0x00, 0x18])], 'klip.mp4', {
+    type: 'video/mp4',
+  });
+  const parsedVideo = await processSelectedFile(videoFile);
+  assert.equal(parsedVideo.kind, 'video');
+  assert.equal(parsedVideo.mimeType, 'video/mp4');
+  assert.ok(parsedVideo.base64.length > 0);
 });
 
 test('extracts text cleanly from compressed .docx ZIP archives and rejects malformed docx', async () => {

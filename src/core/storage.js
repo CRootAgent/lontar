@@ -157,7 +157,7 @@ export function normalizeWebConfig(raw) {
       if (cleanModel) cfg.providers[canon].model = cleanModel;
       if (cleanUrl) {
         cfg.providers[canon].base_url =
-          canon === 'ollama' ? normalizeOllamaUrl(cleanUrl) : cleanUrl;
+          canon === 'ollama' ? normalizeOllamaUrl(cleanUrl) : normalizeCustomBaseUrl(cleanUrl);
       }
     }
   }
@@ -254,4 +254,27 @@ export function recordRecentModel(config, providerId, modelId) {
     ...config,
     recent_models: [{ provider_id: canon, model_id: cleanModel }, ...filtered].slice(0, 8),
   };
+}
+
+export function resolveProviderEndpointUrl(providerId, config) {
+  const canon = canonicalProviderName(providerId);
+  if (!canon) return '';
+  const custom = config?.custom_providers?.[canon];
+  if (custom?.base_url) return normalizeCustomBaseUrl(custom.base_url);
+  const entry = config?.providers?.[canon];
+  if (entry?.base_url) {
+    return canon === 'ollama' ? normalizeOllamaUrl(entry.base_url) : normalizeCustomBaseUrl(entry.base_url);
+  }
+  return BUILTIN_DEFAULTS[canon]?.base_url || '';
+}
+
+export function sortSessionsWithPins(sessions = []) {
+  const list = Array.isArray(sessions) ? sessions : [];
+  const pinned = [];
+  const unpinned = [];
+  for (const s of list) {
+    if (s?.pinned) pinned.push(s);
+    else unpinned.push(s);
+  }
+  return [...pinned, ...unpinned];
 }

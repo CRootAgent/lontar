@@ -1,5 +1,7 @@
 export const TOKEN_CONFIRM_THRESHOLD_CHARS = 16000;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_AUDIO_BYTES = 12 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 export const MAX_PDF_BYTES = 12 * 1024 * 1024;
 export const MAX_DOCX_BYTES = 12 * 1024 * 1024;
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
@@ -19,6 +21,26 @@ const IMAGE_MIME_BY_EXT = {
   gif: 'image/gif',
 };
 
+const AUDIO_MIME_BY_EXT = {
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  ogg: 'audio/ogg',
+  opus: 'audio/opus',
+  flac: 'audio/flac',
+};
+
+const VIDEO_MIME_BY_EXT = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
+  '3gp': 'video/3gpp',
+};
+
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 function bytesToBase64(bytes) {
@@ -30,6 +52,13 @@ function bytesToBase64(bytes) {
   return btoa(bin);
 }
 
+export function formatAttachmentSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function estimateTokensFromChars(charCount) {
   const n = Number(charCount) || 0;
   if (n <= 0) return 0;
@@ -39,10 +68,18 @@ export function estimateTokensFromChars(charCount) {
 export function computeAttachmentStats(attachments = [], promptText = '') {
   let chars = String(promptText || '').length;
   let imageCount = 0;
+  let audioCount = 0;
+  let videoCount = 0;
   for (const att of attachments) {
     if (att.kind === 'image') {
       imageCount += 1;
       chars += 1024;
+    } else if (att.kind === 'audio') {
+      audioCount += 1;
+      chars += 2048;
+    } else if (att.kind === 'video') {
+      videoCount += 1;
+      chars += 4096;
     } else if (att.text) {
       chars += att.text.length;
     }
@@ -51,6 +88,8 @@ export function computeAttachmentStats(attachments = [], promptText = '') {
     chars,
     estimatedTokens: estimateTokensFromChars(chars),
     imageCount,
+    audioCount,
+    videoCount,
   };
 }
 
@@ -305,6 +344,39 @@ export async function processSelectedFile(file, options = {}) {
     };
   }
 
+  if (AUDIO_MIME_BY_EXT[ext] || mime.startsWith('audio/')) {
+    if (file.size > MAX_AUDIO_BYTES) {
+      throw new Error(`Ukuran audio '${name}' melebihi batas 12 MB.`);
+    }
+    const resolvedMime = mime.startsWith('audio/') ? mime : AUDIO_MIME_BY_EXT[ext] || 'audio/mpeg';
+    const buf = new Uint8Array(await file.arrayBuffer());
+    return {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      kind: 'audio',
+      name,
+      mimeType: resolvedMime,
+      audioFormat: ext === 'wav' ? 'wav' : 'mp3',
+      size: file.size,
+      base64: bytesToBase64(buf),
+    };
+  }
+
+  if (VIDEO_MIME_BY_EXT[ext] || mime.startsWith('video/')) {
+    if (file.size > MAX_VIDEO_BYTES) {
+      throw new Error(`Ukuran video '${name}' melebihi batas 20 MB.`);
+    }
+    const resolvedMime = mime.startsWith('video/') ? mime : VIDEO_MIME_BY_EXT[ext] || 'video/mp4';
+    const buf = new Uint8Array(await file.arrayBuffer());
+    return {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      kind: 'video',
+      name,
+      mimeType: resolvedMime,
+      size: file.size,
+      base64: bytesToBase64(buf),
+    };
+  }
+
   if (ext === 'docx' || mime === DOCX_MIME) {
     if (file.size > MAX_DOCX_BYTES) {
       throw new Error(`Ukuran DOCX '${name}' melebihi batas 12 MB.`);
@@ -346,6 +418,6 @@ export async function processSelectedFile(file, options = {}) {
   }
 
   throw new Error(
-    `Format berkas '${name}' belum didukung di Web. Gunakan teks, kode sumber, DOCX, PDF, atau gambar (PNG/JPEG/WebP/GIF).`
+    `Format berkas '${name}' belum didukung di Web. Gunakan teks/kode, DOCX, PDF, gambar, audio, atau video.`
   );
 }

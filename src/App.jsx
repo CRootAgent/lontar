@@ -19,7 +19,9 @@ import {
   loadWebConfig,
   normalizeWebConfig,
   recordRecentModel,
+  resolveProviderEndpointUrl,
   saveWebConfig,
+  sortSessionsWithPins,
 } from './core/storage';
 import {
   checkBrowserCorsSupport,
@@ -38,7 +40,10 @@ const ACTIVE_SESSION_KEY = 'lontar_active_session_id';
 
 function loadInitialSessions(defaultProvider) {
   const stored = crootGetLocal(SESSIONS_KEY);
-  const validList = Array.isArray(stored) && stored.length > 0 ? stored : null;
+  const validList =
+    Array.isArray(stored) && stored.length > 0
+      ? sortSessionsWithPins(stored.map((s) => ({ ...s, pinned: Boolean(s.pinned) })))
+      : null;
   if (validList) {
     const savedActive = crootGetLocal(ACTIVE_SESSION_KEY);
     const activeId = validList.some((s) => s.id === savedActive) ? savedActive : validList[0].id;
@@ -51,12 +56,34 @@ function loadInitialSessions(defaultProvider) {
         id: initialId,
         name: 'Sesi Baru',
         provider: defaultProvider,
+        pinned: false,
         createdAt: new Date().toISOString(),
         messages: [],
       },
     ],
     activeId: initialId,
   };
+}
+
+function applyProviderModelToConfig(baseConfig, prov, modelId) {
+  const canon = canonicalProviderName(prov);
+  const next = normalizeWebConfig({
+    ...baseConfig,
+    default_provider: canon,
+    custom_providers: baseConfig.custom_providers[canon]
+      ? {
+          ...baseConfig.custom_providers,
+          [canon]: { ...baseConfig.custom_providers[canon], model: modelId },
+        }
+      : baseConfig.custom_providers,
+    providers: baseConfig.providers[canon]
+      ? {
+          ...baseConfig.providers,
+          [canon]: { ...baseConfig.providers[canon], model: modelId },
+        }
+      : baseConfig.providers,
+  });
+  return recordRecentModel(next, canon, modelId);
 }
 
 const FILLER_PREFIXES = [
@@ -204,6 +231,7 @@ export default function App() {
   const baseUrl =
     config.custom_providers[activeProvider]?.base_url ||
     config.providers[activeProvider]?.base_url;
+  const activeEndpointUrl = resolveProviderEndpointUrl(activeProvider, config);
   const corsStatus = checkBrowserCorsSupport(activeProvider, baseUrl);
   const hasKey =
     Boolean(config.custom_providers[activeProvider]?.api_key) ||
@@ -213,6 +241,18 @@ export default function App() {
   const statusBadgeText = `${activeProvider} (${
     hasKey ? corsStatus.badge : 'Kunci belum diset'
   })`;
+
+  const sessionTokenTotals = (activeSession?.messages || []).reduce(
+    (acc, m) => {
+      if (m?.usage) {
+        acc.promptTokens += Number(m.usage.promptTokens || 0);
+        acc.completionTokens += Number(m.usage.completionTokens || 0);
+        acc.totalTokens += Number(m.usage.totalTokens || 0);
+      }
+      return acc;
+    },
+    { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+  );
 
   const persistWebConfig = useCallback((nextCfg) => {
     const clean = normalizeWebConfig(nextCfg);
@@ -230,43 +270,39 @@ export default function App() {
   };
 
   const handleSelectProviderModel = (prov, modelId) => {
-    const canon = canonicalProviderName(prov);
-    const next = normalizeWebConfig({
-      ...config,
-      default_provider: canon,
-      custom_providers: config.custom_providers[canon]
-        ? {
-            ...config.custom_providers,
-            [canon]: { ...config.custom_providers[canon], model: modelId },
-          }
-        : config.custom_providers,
-      providers: config.providers[canon]
-        ? {
-            ...config.providers,
-            [canon]: { ...config.providers[canon], model: modelId },
-          }
-        : config.providers,
-    });
-    const updated = recordRecentModel(next, canon, modelId);
-    persistWebConfig(updated);
+    persistWebConfig(applyProviderModelToConfig(config, prov, modelId));
   };
 
   const handleNewSession = () => {
     const id = `sess_${Date.now().toString(36)}`;
     setSessionState((prev) => ({
       activeId: id,
-      sessions: [
+      sessions: sortSessionsWithPins([
         {
           id,
           name: `Sesi ${prev.sessions.length + 1}`,
           provider: activeProvider,
+          pinned: false,
           createdAt: new Date().toISOString(),
           messages: [],
         },
         ...prev.sessions,
-      ],
+      ]),
     }));
     crootToast('Sesi baru dibuat.', 'success');
+  };
+
+  const handleTogglePinSession = (id) => {
+    let nextPinned = false;
+    setSessionState((prev) => {
+      const toggled = prev.sessions.map((s) => {
+        if (s.id !== id) return s;
+        nextPinned = !s.pinned;
+        return { ...s, pinned: nextPinned };
+      });
+      return { ...prev, sessions: sortSessionsWithPins(toggled) };
+    });
+    crootToast(nextPinned ? 'Sesi dipin ke atas.' : 'Pin sesi dilepas.', 'success');
   };
 
   const handleRenameSession = (id, newName) => {
@@ -312,6 +348,14 @@ export default function App() {
   const handleCompactSession = async () => {
     if (isBusy || !activeSession) return;
     const targetId = activeSession.id;
+    const compactableCount = (activeSession.messages || []).filter(
+      (m) => m && !m.isError && !m.isUiNotice && (m.role === 'user' || m.role === 'assistant')
+    ).length;
+    if (compactableCount < 2) {
+      crootToast('Minimal 2 pesan percakapan untuk diringkas.', 'warning');
+      return;
+    }
+
     setIsBusy(true);
     setBusyStatus('Meringkas riwayat percakapan...');
     setStreamingDraft(null);
@@ -319,27 +363,33 @@ export default function App() {
     abortControllerRef.current = controller;
 
     try {
-      const { messages: compacted, usedAi, compactedCount } = await compactSessionHistory({
-        providerId: activeProvider,
-        model: activeModelId,
-        config,
-        messages: activeSession.messages || [],
-        language: lang,
-        signal: controller.signal,
-      });
+      const { messages: compacted, usedAi, compactedCount, providerId: usedProv, model: usedModel, failedOverFrom } =
+        await compactSessionHistory({
+          providerId: activeProvider,
+          model: activeModelId,
+          config,
+          messages: activeSession.messages || [],
+          language: lang,
+          signal: controller.signal,
+        });
       if (compactedCount > 0) {
+        if (failedOverFrom && usedProv && usedModel) {
+          persistWebConfig(applyProviderModelToConfig(config, usedProv, usedModel));
+        }
         setSessionState((prev) => ({
           ...prev,
           sessions: prev.sessions.map((s) =>
-            s.id === targetId ? { ...s, messages: compacted } : s
+            s.id === targetId
+              ? { ...s, provider: usedProv || s.provider, messages: compacted }
+              : s
           ),
         }));
         crootToast(
-          `${compactedCount} pesan lama diringkas (${usedAi ? 'AI' : 'lokal'}).`,
+          `${compactedCount} pesan diringkas (${usedAi ? 'AI' : 'lokal'}).`,
           'success'
         );
       } else {
-        crootToast('Riwayat masih ringkas (<= 4 pesan).', 'warning');
+        crootToast('Minimal 2 pesan percakapan untuk diringkas.', 'warning');
       }
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -481,12 +531,26 @@ export default function App() {
         thinking: result.thinking || '',
         model: `${result.model} / ${result.providerId}`,
         failedOverFrom: result.failedOverFrom,
+        usage: result.usage || null,
         timestamp: new Date().toISOString(),
       };
+      if (result.failedOverFrom && result.providerId && result.model) {
+        persistWebConfig(applyProviderModelToConfig(nextCfg, result.providerId, result.model));
+        crootToast(
+          `Failover aktif: model dialihkan ke ${result.model} (${result.providerId}).`,
+          'info'
+        );
+      }
       setSessionState((prev) => ({
         ...prev,
         sessions: prev.sessions.map((s) =>
-          s.id === targetSessionId ? { ...s, messages: [...s.messages, okMsg] } : s
+          s.id === targetSessionId
+            ? {
+                ...s,
+                provider: result.providerId || s.provider,
+                messages: [...s.messages, okMsg],
+              }
+            : s
         ),
       }));
     } catch (err) {
@@ -567,7 +631,7 @@ export default function App() {
     Object.keys(config.custom_providers || {}).length > 0;
   const showFirstRunSetup = !hasAnyConfiguredKey && !setupDismissed;
   const canCompactActive =
-    (activeSession?.messages || []).filter((m) => !m.isError).length > 4;
+    (activeSession?.messages || []).filter((m) => !m.isError && !m.isUiNotice).length >= 2;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -618,6 +682,8 @@ export default function App() {
               <SessionSidebar
                 config={config}
                 activeModelId={activeModelId}
+                activeEndpointUrl={activeEndpointUrl}
+                sessionUsage={sessionTokenTotals}
                 sessions={sessionState.sessions}
                 activeSessionId={activeSession.id}
                 defaultProvider={activeProvider}
@@ -633,6 +699,7 @@ export default function App() {
                   }
                 }}
                 onNewSession={handleNewSession}
+                onTogglePinSession={handleTogglePinSession}
                 onRenameSession={handleRenameSession}
                 onDeleteSession={handleDeleteSession}
                 onExportSession={handleExportSessionMd}
@@ -652,6 +719,8 @@ export default function App() {
                 activeSession={activeSession}
                 activeProvider={activeProvider}
                 activeModelId={activeModelId}
+                activeEndpointUrl={activeEndpointUrl}
+                sessionUsage={sessionTokenTotals}
                 corsNotice={!corsStatus.supported ? corsStatus.reason : ''}
                 promptText={promptText}
                 attachments={attachments}

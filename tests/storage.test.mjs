@@ -6,7 +6,9 @@ import {
   mergeSyncedModels,
   normalizeWebConfig,
   recordRecentModel,
+  resolveProviderEndpointUrl,
   saveWebConfig,
+  sortSessionsWithPins,
 } from '../src/core/storage.js';
 import { LANGUAGES, getAiReplyDirective, normalizeLanguageCode } from '../src/core/i18n.js';
 
@@ -64,4 +66,25 @@ test('persists 12-language settings, auto_failover flag, and synced_models dedup
 
   const merged = mergeSyncedModels(cfg, 'google', ['gemini-2.5-flash', 'GEMINI-2.5-FLASH', 'gemini-2.5-pro']);
   assert.deepEqual(merged.synced_models.gemini, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+});
+
+test('resolves custom provider endpoints and keeps pinned sessions first', () => {
+  const cfg = normalizeWebConfig({
+    providers: {
+      groq: { api_key: 'gsk-1', base_url: 'https://proxy.example.com/v1/chat/completions' },
+    },
+  });
+  assert.equal(resolveProviderEndpointUrl('groq', cfg), 'https://proxy.example.com/v1');
+  assert.equal(resolveProviderEndpointUrl('gemini', cfg), BUILTIN_DEFAULTS.gemini.base_url);
+
+  const sorted = sortSessionsWithPins([
+    { id: 's1', pinned: false },
+    { id: 's2', pinned: true },
+    { id: 's3', pinned: false },
+    { id: 's4', pinned: true },
+  ]);
+  assert.deepEqual(
+    sorted.map((s) => s.id),
+    ['s2', 's4', 's1', 's3']
+  );
 });

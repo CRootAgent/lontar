@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   BUILTIN_DEFAULTS,
   canonicalProviderName,
@@ -39,7 +38,6 @@ export default function ConfigModal({
   onClearAllKeys,
   onNotify,
 }) {
-  const prefersReducedMotion = useReducedMotion();
   const [activeTab, setActiveTab] = useState(initialTab || 'sync');
   const [draft, setDraft] = useState(() => normalizeWebConfig(config));
 
@@ -214,30 +212,29 @@ export default function ConfigModal({
 
   const customKeys = Object.keys(draft.custom_providers || {});
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
+        <div
           id="modal-config"
           className="modal-overlay"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-config-title"
-          initial={prefersReducedMotion ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={prefersReducedMotion ? undefined : { opacity: 0 }}
-          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
         >
-          <motion.div
-            className="modal-content"
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, y: 10, scale: 0.985 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-          >
+          <div className="modal-content modal-enter-anim">
         <div className="modal-header">
           <h2 id="modal-config-title">Pengaturan API, Bahasa &amp; Sync Lontar</h2>
           <button
@@ -264,14 +261,7 @@ export default function ConfigModal({
                 onClick={() => setActiveTab(tab.id)}
               >
                 {selected && (
-                  <motion.span
-                    layoutId="config-tab-pill"
-                    className="modal-tab-bg"
-                    transition={{
-                      duration: prefersReducedMotion ? 0 : 0.32,
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                  />
+                  <span className="modal-tab-bg" aria-hidden="true" />
                 )}
                 {tab.label}
               </button>
@@ -469,16 +459,16 @@ export default function ConfigModal({
                       </div>
 
                       <div className="form-row">
-                        {def.id === 'ollama' ? (
-                          <input
-                            type="url"
-                            className="form-control flex-1"
-                            placeholder="http://localhost:11434/v1"
-                            aria-label={`Base URL ${def.id}`}
-                            value={entry.base_url || 'http://localhost:11434/v1'}
-                            onChange={(e) => updateProviderField(def.id, 'base_url', e.target.value)}
-                          />
-                        ) : (
+                        <input
+                          type="url"
+                          className="form-control flex-1"
+                          placeholder={def.base_url}
+                          aria-label={`Base URL ${def.id}`}
+                          value={entry.base_url || ''}
+                          onChange={(e) => updateProviderField(def.id, 'base_url', e.target.value)}
+                        />
+
+                        {def.id !== 'ollama' && (
                           <input
                             type="password"
                             className="form-control flex-1"
@@ -740,9 +730,7 @@ export default function ConfigModal({
             {tr(lang, 'closeSave')}
           </button>
         </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          </div>
+        </div>
   );
 }

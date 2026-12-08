@@ -324,4 +324,65 @@ test('fetches live /models and compacts older session turns', async () => {
   assert.equal(compacted.usedAi, true);
   assert.equal(compacted.messages.length, 5);
   assert.ok(compacted.messages[0].content.includes('Ringkasan poin 1-3'));
+
+  const shortCompacted = await compactSessionHistory({
+    providerId: 'groq',
+    model: 'llama-3.3-70b-versatile',
+    config: cfg,
+    messages: [
+      { role: 'user', content: 'Pesan singkat 1' },
+      { role: 'assistant', content: 'Balasan singkat 1' },
+    ],
+    language: 'id',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ choices: [{ message: { content: '- Ringkas 2 pesan' } }] }),
+    }),
+  });
+  assert.equal(shortCompacted.compactedCount, 2);
+  assert.equal(shortCompacted.messages.length, 1);
+  assert.ok(shortCompacted.messages[0].content.includes('Ringkas 2 pesan'));
+});
+
+test('captures API token usage and attaches video/audio inlineData on Gemini', async () => {
+  let capturedBody = null;
+  const res = await sendProviderChatDetailed({
+    providerId: 'gemini',
+    model: 'gemini-3.5-flash-lite',
+    config: {
+      providers: {
+        gemini: { api_key: 'AIza-test', model: 'gemini-3.5-flash-lite', base_url: null },
+      },
+      custom_providers: {},
+    },
+    messages: [{ role: 'user', content: 'Transkrip video dan audio ini' }],
+    attachments: [
+      { kind: 'audio', name: 'memo.mp3', mimeType: 'audio/mpeg', size: 1200, base64: 'SUQzAw==' },
+      { kind: 'video', name: 'demo.mp4', mimeType: 'video/mp4', size: 4200, base64: 'AAAAFA==' },
+    ],
+    fetchImpl: async (_url, opts) => {
+      capturedBody = JSON.parse(opts.body);
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'Analisis selesai' }] } }],
+            usageMetadata: {
+              promptTokenCount: 145,
+              candidatesTokenCount: 32,
+              totalTokenCount: 177,
+            },
+          }),
+      };
+    },
+  });
+
+  assert.equal(res.usage.promptTokens, 145);
+  assert.equal(res.usage.completionTokens, 32);
+  assert.equal(res.usage.totalTokens, 177);
+  assert.equal(res.usage.estimated, false);
+  assert.equal(capturedBody.contents[0].parts[1].inlineData.mimeType, 'audio/mpeg');
+  assert.equal(capturedBody.contents[0].parts[2].inlineData.mimeType, 'video/mp4');
 });

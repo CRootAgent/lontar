@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { computeAttachmentStats } from '../core/attachments';
+import { computeAttachmentStats, formatAttachmentSize } from '../core/attachments';
 import { tr } from '../core/i18n';
 import LontarLogo from './LontarLogo';
 import MarkdownContent from './MarkdownContent';
@@ -31,7 +31,7 @@ function pickGreeting(lang, seed) {
 }
 
 const FILE_ACCEPT =
-  '.txt,.md,.markdown,.json,.toml,.yaml,.yml,.csv,.tsv,.log,.js,.mjs,.jsx,.ts,.tsx,.rs,.py,.kt,.java,.go,.c,.cpp,.h,.css,.html,.xml,.svg,.sql,.sh,.docx,.pdf,.png,.jpg,.jpeg,.webp,.gif';
+  'image/*,video/*,audio/*,.docx,.pdf,.txt,.md,.markdown,.json,.toml,.yaml,.yml,.csv,.tsv,.log,.js,.mjs,.jsx,.ts,.tsx,.rs,.py,.kt,.java,.go,.c,.cpp,.h,.css,.html,.xml,.svg,.sql,.sh';
 
 const WINDOW_STEP = 50;
 
@@ -51,6 +51,16 @@ const MessageRow = memo(function MessageRow({ msg, language, onCopy, isCopied })
               : 'Lontar'}
         </span>
         {msg.model && <span className="msg-model">[{msg.model}]</span>}
+        {msg.usage?.totalTokens > 0 && (
+          <span
+            className="msg-usage-badge tabular"
+            title={`Input: ${msg.usage.promptTokens || 0}, Output: ${msg.usage.completionTokens || 0}`}
+          >
+            {msg.usage.estimated ? '~' : ''}
+            {Number(msg.usage.totalTokens).toLocaleString('id-ID')} tok (↑
+            {msg.usage.promptTokens || 0} ↓{msg.usage.completionTokens || 0})
+          </span>
+        )}
         {msg.failedOverFrom && (
           <span className="msg-failover-badge">
             {tr(language, 'failoverTag', { from: msg.failedOverFrom })}
@@ -81,6 +91,8 @@ export default function ChatStage({
   activeSession,
   activeProvider,
   activeModelId,
+  activeEndpointUrl = '',
+  sessionUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
   corsNotice,
   promptText,
   attachments,
@@ -98,36 +110,16 @@ export default function ChatStage({
 }) {
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
-  const galleryInputRef = useRef(null);
-  const cameraInputRef = useRef(null);
-  const attachMenuWrapRef = useRef(null);
+  const dragCounterRef = useRef(0);
   const prefersReducedMotion = useReducedMotion();
   const [copiedMsgKey, setCopiedMsgKey] = useState('');
   const [visibleCount, setVisibleCount] = useState(WINDOW_STEP);
-  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
 
   const messages = activeSession?.messages || [];
   useEffect(() => {
     setVisibleCount(WINDOW_STEP);
   }, [activeSession?.id]);
-
-  useEffect(() => {
-    if (!attachMenuOpen) return undefined;
-    const onDocClick = (e) => {
-      if (attachMenuWrapRef.current && !attachMenuWrapRef.current.contains(e.target)) {
-        setAttachMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') setAttachMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onDocClick);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onDocClick);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [attachMenuOpen]);
 
   const hiddenCount = Math.max(0, messages.length - visibleCount);
   const visibleMessages = useMemo(
@@ -157,11 +149,66 @@ export default function ChatStage({
     const files = Array.from(e.target.files || []);
     if (files.length) onAttachFiles(files);
     e.target.value = '';
-    setAttachMenuOpen(false);
+  };
+
+  const hasDraggedFiles = (e) => {
+    const types = e.dataTransfer?.types;
+    return Boolean(types && Array.from(types).includes('Files'));
+  };
+
+  const handleDragEnter = (e) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current += 1;
+    setIsDragOver(true);
+  };
+
+  const handleDragOver = (e) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    if (!isDragOver) setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e) => {
+    if (!hasDraggedFiles(e) && !isDragOver) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) setIsDragOver(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = 0;
+    setIsDragOver(false);
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length) onAttachFiles(files);
   };
 
   return (
-    <main className="chat-workspace">
+    <main
+      className={`chat-workspace ${isDragOver ? 'drag-active' : ''}`}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {isDragOver && (
+        <div className="chat-drop-overlay" aria-live="polite">
+          <div className="chat-drop-card">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span>{tr(language, 'dropFilesHint')}</span>
+          </div>
+        </div>
+      )}
       {corsNotice && (
         <div id="cors-warning-banner" className="notice-banner" role="status">
           {corsNotice}
@@ -291,26 +338,41 @@ export default function ChatStage({
               exit={prefersReducedMotion ? undefined : { opacity: 0, y: 4 }}
               transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             >
-              {attachments.map((att) => (
-                <div key={att.id} className="attachment-chip">
-                  <span className="att-kind-badge">{att.kind.toUpperCase()}</span>
-                  <span>
-                    {att.name} (
-                    {att.kind === 'image'
-                      ? 'IMG'
-                      : `~${Math.ceil((att.text?.length || 0) / 4)} tok`}
-                    )
-                  </span>
-                  <button
-                    type="button"
-                    className="attachment-remove"
-                    aria-label={`Hapus lampiran ${att.name}`}
-                    onClick={() => onRemoveAttachment(att.id)}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
+              {attachments.map((att) => {
+                const metaDetail =
+                  att.kind === 'image' || att.kind === 'audio' || att.kind === 'video'
+                    ? `${att.kind.toUpperCase()} · ${formatAttachmentSize(att.size)}`
+                    : `${att.kind.toUpperCase()} · ~${Math.ceil((att.text?.length || 0) / 4)} tok`;
+                return (
+                  <div key={att.id} className="attachment-chip attachment-card">
+                    <div className="att-preview-box">
+                      {att.kind === 'image' && att.base64 ? (
+                        <img
+                          src={`data:${att.mimeType};base64,${att.base64}`}
+                          alt={att.name}
+                          className="att-thumb-img"
+                        />
+                      ) : (
+                        <span className="att-kind-badge">{att.kind.toUpperCase()}</span>
+                      )}
+                    </div>
+                    <div className="att-meta-col">
+                      <span className="att-file-name" title={att.name}>
+                        {att.name}
+                      </span>
+                      <span className="att-file-sub tabular">{metaDetail}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="attachment-remove"
+                      aria-label={`Hapus lampiran ${att.name}`}
+                      onClick={() => onRemoveAttachment(att.id)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
             </motion.div>
           )}
         </AnimatePresence>
@@ -332,79 +394,20 @@ export default function ChatStage({
             accept={FILE_ACCEPT}
             onChange={handleFilesSelected}
           />
-          <input
-            ref={galleryInputRef}
-            type="file"
-            className="sr-only"
-            multiple
-            accept="image/*"
-            onChange={handleFilesSelected}
-          />
-          <input
-            ref={cameraInputRef}
-            type="file"
-            className="sr-only"
-            accept="image/*"
-            capture="environment"
-            onChange={handleFilesSelected}
-          />
 
-          <div ref={attachMenuWrapRef} className="attach-menu-wrap">
-            <AnimatePresence>
-              {attachMenuOpen && (
-                <motion.div
-                  className="attach-popover"
-                  role="menu"
-                  aria-label="Sumber lampiran"
-                  style={{ transformOrigin: 'bottom left' }}
-                  initial={prefersReducedMotion ? false : { opacity: 0, y: 8, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: 6, scale: 0.96 }}
-                  transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  <button
-                    type="button"
-                    className="attach-popover-item"
-                    role="menuitem"
-                    onClick={() => cameraInputRef.current?.click()}
-                  >
-                    Kamera
-                  </button>
-                  <button
-                    type="button"
-                    className="attach-popover-item"
-                    role="menuitem"
-                    onClick={() => galleryInputRef.current?.click()}
-                  >
-                    Galeri / Foto
-                  </button>
-                  <button
-                    type="button"
-                    className="attach-popover-item"
-                    role="menuitem"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    File / Dokumen
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <button
-              type="button"
-              id="btn-attach-file"
-              className="btn btn-icon attach-plus-btn"
-              aria-expanded={attachMenuOpen}
-              aria-label={tr(language, 'attachAria')}
-              title={tr(language, 'attachAria')}
-              onClick={() => setAttachMenuOpen((v) => !v)}
-            >
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-            </button>
-          </div>
+          <button
+            type="button"
+            id="btn-attach-file"
+            className="btn btn-icon attach-plus-btn"
+            aria-label={tr(language, 'attachAria')}
+            title={tr(language, 'attachAria')}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
 
           <label htmlFor="input-prompt" className="sr-only">
             Masukkan pesan prompt
@@ -420,6 +423,13 @@ export default function ChatStage({
               const el = e.target;
               el.style.height = 'auto';
               el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
+            }}
+            onPaste={(e) => {
+              const pastedFiles = Array.from(e.clipboardData?.files || []);
+              if (pastedFiles.length > 0) {
+                e.preventDefault();
+                onAttachFiles(pastedFiles);
+              }
             }}
             onKeyDown={(e) => {
               const isTouchDevice =
@@ -463,12 +473,22 @@ export default function ChatStage({
         </form>
 
         <div className="input-meta">
-          <span className="input-meta-hint">{tr(language, 'metaHint')}</span>
+          <span className="input-meta-hint">
+            {activeEndpointUrl ? `${activeEndpointUrl} · ` : ''}
+            {tr(language, 'metaHint')}
+          </span>
           <span id="token-estimate" className="tabular">
             {tr(language, 'charCount', {
               chars: stats.chars.toLocaleString('id-ID'),
               tokens: stats.estimatedTokens.toLocaleString('id-ID'),
             })}
+            {sessionUsage?.totalTokens > 0
+              ? ` · ${tr(language, 'tokenSessionTotal', {
+                  total: sessionUsage.totalTokens.toLocaleString('id-ID'),
+                  prompt: sessionUsage.promptTokens.toLocaleString('id-ID'),
+                  completion: sessionUsage.completionTokens.toLocaleString('id-ID'),
+                })}`
+              : ''}
           </span>
         </div>
       </div>

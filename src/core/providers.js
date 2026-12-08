@@ -223,19 +223,74 @@ export function sanitizeHistoryTurns(messages, options = {}) {
   return bounded.slice(firstUserIdx);
 }
 
-function buildTextContextFromAttachments(attachments = []) {
+function formatMediaBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function buildTextContextFromAttachments(attachments = [], options = {}) {
   const textDocs = attachments.filter(
     (a) => a && (a.kind === 'text' || a.kind === 'pdf' || a.kind === 'docx')
   );
-  if (!textDocs.length) return '';
-  return textDocs
-    .map((doc) => `[Lampiran: ${doc.name} | ${doc.kind.toUpperCase()}]\n${doc.text}`)
-    .join('\n\n---\n\n');
+  const sections = textDocs.map(
+    (doc) => `[Lampiran: ${doc.name} | ${doc.kind.toUpperCase()}]\n${doc.text}`
+  );
+  if (options.includeMediaNotes) {
+    const mediaNotes = attachments
+      .filter((a) => a && (a.kind === 'audio' || a.kind === 'video'))
+      .map(
+        (m) =>
+          `[Lampiran ${m.kind.toUpperCase()}: ${m.name} (${m.mimeType || m.kind}, ${formatMediaBytes(m.size)})${options.mediaFallbackHint ? ` - ${options.mediaFallbackHint}` : ''}]`
+      );
+    sections.push(...mediaNotes);
+  }
+  return sections.join('\n\n---\n\n');
 }
 
 function combineUserPromptText(text, attachmentContext) {
   if (!attachmentContext) return text;
   return `${attachmentContext}\n\n[Pertanyaan Pengguna]\n${text}`;
+}
+
+function normalizeTokenUsage(rawUsage, fallbackPromptChars = 0, fallbackReplyChars = 0) {
+  const inRaw = Number(
+    rawUsage?.prompt_tokens ?? rawUsage?.input_tokens ?? rawUsage?.promptTokenCount ?? 0
+  );
+  const outRaw = Number(
+    rawUsage?.completion_tokens ?? rawUsage?.output_tokens ?? rawUsage?.candidatesTokenCount ?? 0
+  );
+  const totalRaw = Number(rawUsage?.total_tokens ?? rawUsage?.totalTokenCount ?? 0);
+  if (inRaw > 0 || outRaw > 0 || totalRaw > 0) {
+    const total = totalRaw > 0 ? totalRaw : inRaw + outRaw;
+    return {
+      promptTokens: Math.max(0, inRaw),
+      completionTokens: Math.max(0, outRaw || Math.max(0, total - inRaw)),
+      totalTokens: Math.max(0, total),
+      estimated: false,
+    };
+  }
+  const promptEst = Math.max(1, Math.ceil((Number(fallbackPromptChars) || 0) / 4));
+  const compEst = Math.max(1, Math.ceil((Number(fallbackReplyChars) || 0) / 4));
+  return {
+    promptTokens: promptEst,
+    completionTokens: compEst,
+    totalTokens: promptEst + compEst,
+    estimated: true,
+  };
+}
+
+function mergeStreamUsage(acc, rawUsage) {
+  if (!rawUsage || typeof rawUsage !== 'object') return acc;
+  const next = { ...(acc || {}) };
+  const p = Number(rawUsage.prompt_tokens ?? rawUsage.input_tokens ?? rawUsage.promptTokenCount ?? 0);
+  const c = Number(rawUsage.completion_tokens ?? rawUsage.output_tokens ?? rawUsage.candidatesTokenCount ?? 0);
+  const t = Number(rawUsage.total_tokens ?? rawUsage.totalTokenCount ?? 0);
+  if (p > 0) next.prompt_tokens = p;
+  if (c > 0) next.completion_tokens = c;
+  if (t > 0) next.total_tokens = t;
+  return next;
 }
 
 async function consumeSseResponse(res, extractDelta, filter, onDelta) {
@@ -244,6 +299,7 @@ async function consumeSseResponse(res, extractDelta, filter, onDelta) {
   let buffer = '';
   let rawLines = '';
   let parsedAnyEvent = false;
+  let capturedUsage = null;
 
   const processLine = (line) => {
     const clean = line.endsWith('\r') ? line.slice(0, -1) : line;
@@ -259,6 +315,7 @@ async function consumeSseResponse(res, extractDelta, filter, onDelta) {
     parsedAnyEvent = true;
     const delta = extractDelta(parsed);
     if (!delta) return;
+    if (delta.usage) capturedUsage = mergeStreamUsage(capturedUsage, delta.usage);
     if (delta.thinking) filter.pushReasoning(delta.thinking);
     if (delta.text) filter.pushText(delta.text);
     if (typeof onDelta === 'function' && (delta.text || delta.thinking)) {
@@ -290,7 +347,7 @@ async function consumeSseResponse(res, extractDelta, filter, onDelta) {
     }
   }
 
-  return { parsedAnyEvent, rawBody: rawLines };
+  return { parsedAnyEvent, rawBody: rawLines, usage: capturedUsage };
 }
 
 function resolveProviderRuntime(providerId, model, config) {
@@ -332,9 +389,15 @@ export async function sendProviderChatDetailed({
   }
 
   const systemPrompt = buildSystemPrompt(mode, language);
-  const attachmentText = buildTextContextFromAttachments(attachments);
   const imageAtts = attachments.filter((a) => a.kind === 'image');
+  const audioAtts = attachments.filter((a) => a.kind === 'audio');
+  const videoAtts = attachments.filter((a) => a.kind === 'video');
+  const geminiMediaAtts = [...imageAtts, ...audioAtts, ...videoAtts];
   const recentHistory = sanitizeHistoryTurns(messages);
+  const promptCharsTotal =
+    systemPrompt.length +
+    recentHistory.reduce((acc, m) => acc + String(m.content || '').length, 0) +
+    geminiMediaAtts.length * 1024;
   const wantStream = typeof onDelta === 'function';
 
   const timeoutController = new AbortController();
@@ -357,15 +420,16 @@ export async function sendProviderChatDetailed({
         ? `:streamGenerateContent?alt=sse`
         : `:generateContent`;
       const url = `${base}/v1beta/models/${encodeURIComponent(activeModel)}${endpoint}`;
+      const geminiAttachmentText = buildTextContextFromAttachments(attachments);
 
       const contents = recentHistory.map((m, idx) => {
         const isLast = idx === recentHistory.length - 1 && m.role === 'user';
         const parts = [
-          { text: isLast ? combineUserPromptText(m.content, attachmentText) : m.content },
+          { text: isLast ? combineUserPromptText(m.content, geminiAttachmentText) : m.content },
         ];
-        if (isLast && imageAtts.length > 0) {
-          for (const img of imageAtts) {
-            parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
+        if (isLast && geminiMediaAtts.length > 0) {
+          for (const media of geminiMediaAtts) {
+            parts.push({ inlineData: { mimeType: media.mimeType, data: media.base64 } });
           }
         }
         return {
@@ -389,7 +453,7 @@ export async function sendProviderChatDetailed({
 
       if (res.ok && wantStream && res.body && typeof res.body.getReader === 'function') {
         const filter = new ThinkStreamFilter();
-        const { parsedAnyEvent, rawBody } = await consumeSseResponse(
+        const { parsedAnyEvent, rawBody, usage } = await consumeSseResponse(
           res,
           (data) => {
             const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -400,29 +464,36 @@ export async function sendProviderChatDetailed({
               if (part.thought) thinking += part.text;
               else text += part.text;
             }
-            return text || thinking ? { text, thinking } : null;
+            const u = data?.usageMetadata || null;
+            return text || thinking || u ? { text, thinking, usage: u } : null;
           },
           filter,
           onDelta
         );
         const flushed = filter.flush();
         if (parsedAnyEvent && (flushed.content || flushed.thinking)) {
+          const finalText = flushed.content || flushed.thinking;
           return {
-            content: flushed.content || flushed.thinking,
+            content: finalText,
             thinking: flushed.content ? flushed.thinking : '',
             providerId: canon,
             model: activeModel,
+            endpointUrl: base,
+            usage: normalizeTokenUsage(usage, promptCharsTotal, finalText.length),
           };
         }
         if (rawBody.trim()) {
           const data = JSON.parse(rawBody);
           const rawReply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('\n').trim() || '';
           const split = splitThinkingAndContent(rawReply);
+          const finalText = split.content || rawReply;
           return {
-            content: split.content || rawReply,
+            content: finalText,
             thinking: split.thinking,
             providerId: canon,
             model: activeModel,
+            endpointUrl: base,
+            usage: normalizeTokenUsage(data?.usageMetadata, promptCharsTotal, finalText.length),
           };
         }
       }
@@ -431,24 +502,31 @@ export async function sendProviderChatDetailed({
       const rawReply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('\n').trim();
       if (!rawReply) throw new Error('Gemini tidak mengembalikan teks respons.');
       const split = splitThinkingAndContent(rawReply);
+      const finalText = split.content || rawReply;
       return {
-        content: split.content || rawReply,
+        content: finalText,
         thinking: split.thinking,
         providerId: canon,
         model: activeModel,
+        endpointUrl: base,
+        usage: normalizeTokenUsage(data?.usageMetadata, promptCharsTotal, finalText.length),
       };
     }
 
     if (canon === 'anthropic') {
       const base = (rawBaseUrl || BUILTIN_DEFAULTS.anthropic.base_url).replace(/\/+$/, '');
       const url = `${base}/v1/messages`;
+      const anthropicAttachmentText = buildTextContextFromAttachments(attachments, {
+        includeMediaNotes: true,
+        mediaFallbackHint: 'Anthropic Messages tidak menerima audio/video biner langsung',
+      });
 
       const apiMessages = recentHistory.map((m, idx) => {
         const isLast = idx === recentHistory.length - 1 && m.role === 'user';
         if (!isLast || imageAtts.length === 0) {
           return {
             role: m.role === 'assistant' ? 'assistant' : 'user',
-            content: isLast ? combineUserPromptText(m.content, attachmentText) : m.content,
+            content: isLast ? combineUserPromptText(m.content, anthropicAttachmentText) : m.content,
           };
         }
         const blocks = [
@@ -456,7 +534,7 @@ export async function sendProviderChatDetailed({
             type: 'image',
             source: { type: 'base64', media_type: img.mimeType, data: img.base64 },
           })),
-          { type: 'text', text: combineUserPromptText(m.content, attachmentText) },
+          { type: 'text', text: combineUserPromptText(m.content, anthropicAttachmentText) },
         ];
         return { role: 'user', content: blocks };
       });
@@ -483,9 +561,15 @@ export async function sendProviderChatDetailed({
 
       if (res.ok && wantStream && res.body && typeof res.body.getReader === 'function') {
         const filter = new ThinkStreamFilter();
-        const { parsedAnyEvent, rawBody } = await consumeSseResponse(
+        const { parsedAnyEvent, rawBody, usage } = await consumeSseResponse(
           res,
           (data) => {
+            if (data?.type === 'message_start' && data?.message?.usage) {
+              return { usage: data.message.usage };
+            }
+            if (data?.type === 'message_delta' && data?.usage) {
+              return { usage: data.usage };
+            }
             if (data?.type === 'content_block_delta') {
               const d = data.delta || {};
               if (d.type === 'thinking_delta' && d.thinking) return { thinking: d.thinking };
@@ -499,22 +583,28 @@ export async function sendProviderChatDetailed({
         );
         const flushed = filter.flush();
         if (parsedAnyEvent && (flushed.content || flushed.thinking)) {
+          const finalText = flushed.content || flushed.thinking;
           return {
-            content: flushed.content || flushed.thinking,
+            content: finalText,
             thinking: flushed.content ? flushed.thinking : '',
             providerId: canon,
             model: activeModel,
+            endpointUrl: base,
+            usage: normalizeTokenUsage(usage, promptCharsTotal, finalText.length),
           };
         }
         if (rawBody.trim()) {
           const data = JSON.parse(rawBody);
           const rawReply = data?.content?.map((c) => c.text).join('\n').trim() || '';
           const split = splitThinkingAndContent(rawReply);
+          const finalText = split.content || rawReply;
           return {
-            content: split.content || rawReply,
+            content: finalText,
             thinking: split.thinking,
             providerId: canon,
             model: activeModel,
+            endpointUrl: base,
+            usage: normalizeTokenUsage(data?.usage, promptCharsTotal, finalText.length),
           };
         }
       }
@@ -523,11 +613,14 @@ export async function sendProviderChatDetailed({
       const rawReply = data?.content?.map((c) => c.text).join('\n').trim();
       if (!rawReply) throw new Error('Anthropic tidak mengembalikan teks respons.');
       const split = splitThinkingAndContent(rawReply);
+      const finalText = split.content || rawReply;
       return {
-        content: split.content || rawReply,
+        content: finalText,
         thinking: split.thinking,
         providerId: canon,
         model: activeModel,
+        endpointUrl: base,
+        usage: normalizeTokenUsage(data?.usage, promptCharsTotal, finalText.length),
       };
     }
 
@@ -538,6 +631,21 @@ export async function sendProviderChatDetailed({
       throw new Error(`Base URL untuk provider '${canon}' kosong.`);
     }
 
+    const supportsInlineAudio = /audio|gemini/i.test(activeModel);
+    const openAiAudioAtts = supportsInlineAudio
+      ? audioAtts.filter((a) => a.audioFormat === 'wav' || a.audioFormat === 'mp3')
+      : [];
+    const fallbackAudioAtts = supportsInlineAudio
+      ? audioAtts.filter((a) => a.audioFormat !== 'wav' && a.audioFormat !== 'mp3')
+      : audioAtts;
+    const openAiAttsForTextNote = [
+      ...attachments.filter((a) => a.kind !== 'audio' || fallbackAudioAtts.includes(a)),
+    ];
+    const openAiAttachmentText = buildTextContextFromAttachments(openAiAttsForTextNote, {
+      includeMediaNotes: true,
+      mediaFallbackHint: 'Gunakan model Gemini atau model audio-capable untuk pemrosesan media penuh',
+    });
+
     const url = `${normalizedBase}/chat/completions`;
     const headers = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
@@ -546,19 +654,24 @@ export async function sendProviderChatDetailed({
       { role: 'system', content: systemPrompt },
       ...recentHistory.map((m, idx) => {
         const isLast = idx === recentHistory.length - 1 && m.role === 'user';
-        if (!isLast || imageAtts.length === 0) {
+        const hasMultimodalBlocks = isLast && (imageAtts.length > 0 || openAiAudioAtts.length > 0);
+        if (!hasMultimodalBlocks) {
           return {
             role: m.role === 'assistant' ? 'assistant' : 'user',
-            content: isLast ? combineUserPromptText(m.content, attachmentText) : m.content,
+            content: isLast ? combineUserPromptText(m.content, openAiAttachmentText) : m.content,
           };
         }
         return {
           role: 'user',
           content: [
-            { type: 'text', text: combineUserPromptText(m.content, attachmentText) },
+            { type: 'text', text: combineUserPromptText(m.content, openAiAttachmentText) },
             ...imageAtts.map((img) => ({
               type: 'image_url',
               image_url: { url: `data:${img.mimeType};base64,${img.base64}` },
+            })),
+            ...openAiAudioAtts.map((aud) => ({
+              type: 'input_audio',
+              input_audio: { data: aud.base64, format: aud.audioFormat },
             })),
           ],
         };
@@ -572,12 +685,12 @@ export async function sendProviderChatDetailed({
       method: 'POST',
       headers,
       body: JSON.stringify(payloadBody),
-      signal,
+      signal: activeSignal,
     });
 
     if (res.ok && wantStream && res.body && typeof res.body.getReader === 'function') {
       const filter = new ThinkStreamFilter();
-      const { parsedAnyEvent, rawBody } = await consumeSseResponse(
+      const { parsedAnyEvent, rawBody, usage } = await consumeSseResponse(
         res,
         (data) => {
           const delta = data?.choices?.[0]?.delta || {};
@@ -588,18 +701,22 @@ export async function sendProviderChatDetailed({
               : typeof delta.reasoning === 'string'
                 ? delta.reasoning
                 : '';
-          return text || reasoning ? { text, thinking: reasoning } : null;
+          const u = data?.usage || null;
+          return text || reasoning || u ? { text, thinking: reasoning, usage: u } : null;
         },
         filter,
         onDelta
       );
       const flushed = filter.flush();
       if (parsedAnyEvent && (flushed.content || flushed.thinking)) {
+        const finalText = flushed.content || flushed.thinking;
         return {
-          content: flushed.content || flushed.thinking,
+          content: finalText,
           thinking: flushed.content ? flushed.thinking : '',
           providerId: canon,
           model: activeModel,
+          endpointUrl: normalizedBase,
+          usage: normalizeTokenUsage(usage, promptCharsTotal, finalText.length),
         };
       }
       if (rawBody.trim()) {
@@ -608,11 +725,14 @@ export async function sendProviderChatDetailed({
         const rawReply = msg.content?.trim() || '';
         const reasoning = msg.reasoning_content?.trim() || '';
         const split = splitThinkingAndContent(rawReply);
+        const finalText = split.content || rawReply;
         return {
-          content: split.content || rawReply,
+          content: finalText,
           thinking: [reasoning, split.thinking].filter(Boolean).join('\n\n'),
           providerId: canon,
           model: activeModel,
+          endpointUrl: normalizedBase,
+          usage: normalizeTokenUsage(data?.usage, promptCharsTotal, finalText.length),
         };
       }
     }
@@ -623,11 +743,14 @@ export async function sendProviderChatDetailed({
     if (!rawReply) throw new Error(`Provider '${canon}' tidak mengembalikan pesan.`);
     const split = splitThinkingAndContent(rawReply);
     const reasoning = [msg.reasoning_content?.trim(), split.thinking].filter(Boolean).join('\n\n');
+    const finalText = split.content || rawReply;
     return {
-      content: split.content || rawReply,
+      content: finalText,
       thinking: reasoning,
       providerId: canon,
       model: activeModel,
+      endpointUrl: normalizedBase,
+      usage: normalizeTokenUsage(data?.usage, promptCharsTotal, finalText.length),
     };
   } catch (err) {
     if (timedOut) {
@@ -848,23 +971,27 @@ export async function compactSessionHistory({
   const valid = (Array.isArray(messages) ? messages : []).filter(
     (m) => m && !m.isError && !m.isUiNotice && (m.role === 'user' || m.role === 'assistant')
   );
-  if (valid.length <= 4) {
-    return { messages: valid, usedAi: false, compactedCount: 0 };
+  if (valid.length < 2) {
+    return { messages: valid, usedAi: false, compactedCount: 0, providerId, model, failedOverFrom: null };
   }
-  const older = valid.slice(0, -4);
-  const recentTail = valid.slice(-4);
+  const keepCount = valid.length > 4 ? 4 : valid.length >= 3 ? 2 : 0;
+  const older = keepCount > 0 ? valid.slice(0, valid.length - keepCount) : valid;
+  const recentTail = keepCount > 0 ? valid.slice(-keepCount) : [];
   const transcript = older
     .map((m) => `${m.role === 'user' ? 'User' : 'Lontar'}: ${String(m.content || '').slice(0, 1200)}`)
     .join('\n\n');
 
   let summaryText = '';
   let usedAi = false;
+  let resolvedProviderId = providerId;
+  let resolvedModel = model;
+  let failedOverFrom = null;
   try {
     const prompt =
       language === 'en'
-        ? `Summarize the following conversation history concisely cleanly preserving decisions, file names, errors, and open requirements (bullet points, max 12 lines):\n\n${transcript}`
+        ? `Summarize the following conversation history concisely while preserving decisions, file names, errors, and open requirements (bullet points, max 12 lines):\n\n${transcript}`
         : `Ringkas riwayat percakapan berikut secara padat dan akurat dengan mempertahankan keputusan teknis, nama berkas, galat, dan target aktif (poin ringkas, maks 12 baris):\n\n${transcript}`;
-    const res = await sendProviderChatDetailed({
+    const res = await sendProviderChatWithFailover({
       providerId,
       model,
       config,
@@ -872,12 +999,16 @@ export async function compactSessionHistory({
       attachments: [],
       mode: 'plan',
       language,
+      allowFailover: config?.auto_failover !== false,
       signal,
       fetchImpl,
     });
     if (res.content) {
       summaryText = res.content.trim();
       usedAi = true;
+      resolvedProviderId = res.providerId || providerId;
+      resolvedModel = res.model || model;
+      failedOverFrom = res.failedOverFrom || null;
     }
   } catch {
     // Fallback below keeps compaction deterministic even when offline or quota-limited.
@@ -901,5 +1032,8 @@ export async function compactSessionHistory({
     messages: [summaryMessage, ...recentTail],
     usedAi,
     compactedCount: older.length,
+    providerId: resolvedProviderId,
+    model: resolvedModel,
+    failedOverFrom,
   };
 }
