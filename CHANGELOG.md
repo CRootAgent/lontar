@@ -2,6 +2,12 @@
 
 Catatan perubahan resmi untuk klien web Lontar (`CRootAgent/lontar`).
 
+## v4.1
+
+### Peningkatan & Perbaikan
+- **Tombol `Buat QR & Salin` Eksplisit + Kompresi `lontar1z.`:** Di tab Sinkronisasi, QR Code kini dibuat dari payload terkompresi raw-deflate (`lontar1z.`) tanpa daftar cache `/models` sehingga selalu tampil besar, kontras tinggi di bagian atas hasil ekspor, tidak tersembunyi diam-diam saat daftar model banyak, dan langsung bisa dipindai kamera Android.
+- **Dukungan Dekripsi `lontar1z.` & Cache PWA Baru:** Lontar Web kini mendukung impor paket `lontar1.` maupun `lontar1z.` dari CLI dan memperbarui versi cache Service Worker (`lontar-web-v4.1`).
+
 ## v4.0
 
 ### Fitur Baru (Wave 3: Ekosistem & Power User)

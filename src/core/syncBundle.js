@@ -7,6 +7,7 @@ import {
 } from './storage.js';
 
 export const SYNC_PREFIX = 'lontar1';
+export const SYNC_PREFIX_Z = 'lontar1z';
 export const SYNC_PBKDF2_ITERATIONS = 210000;
 export const MAX_BUNDLE_INPUT_BYTES = 1048576;
 export const MIN_PIN_CHARS = 4;
@@ -14,6 +15,44 @@ export const MIN_PIN_CHARS = 4;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 const SYNC_AAD = textEncoder.encode('lontar-sync-v1');
+const SYNC_AAD_Z = textEncoder.encode('lontar-sync-v1z');
+
+async function transformBytes(bytes, StreamCtor, format, maxOutBytes = MAX_BUNDLE_INPUT_BYTES) {
+  if (typeof StreamCtor !== 'function') {
+    throw new Error('Kompresi deflate-raw tidak didukung oleh browser ini.');
+  }
+  const stream = new StreamCtor(format);
+  const writer = stream.writable.getWriter();
+  await writer.write(bytes);
+  await writer.close();
+  const reader = stream.readable.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxOutBytes) {
+      throw new Error('Payload paket Lontar melebihi batas maksimum 1 MiB.');
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+async function deflateRaw(bytes) {
+  return transformBytes(bytes, globalThis.CompressionStream, 'deflate-raw');
+}
+
+async function inflateRaw(bytes) {
+  return transformBytes(bytes, globalThis.DecompressionStream, 'deflate-raw');
+}
 
 function toBase64Url(bytes) {
   let binary = '';
@@ -147,6 +186,47 @@ export async function encryptBundle(payloadObj, pin, explicitSalt = null, explic
   return `${SYNC_PREFIX}.${toBase64Url(salt)}.${toBase64Url(iv)}.${toBase64Url(cipherBytes)}`;
 }
 
+export function exportCompactQrPayloadFromConfig(rawConfig, source = 'web') {
+  const full = exportPayloadFromConfig(rawConfig, source);
+  const compactProviders = {};
+  for (const [id, entry] of Object.entries(full.providers || {})) {
+    if (entry?.api_key || entry?.base_url) {
+      const clean = {};
+      if (entry.api_key) clean.api_key = entry.api_key;
+      if (entry.model) clean.model = entry.model;
+      if (entry.base_url) clean.base_url = entry.base_url;
+      compactProviders[id] = clean;
+    }
+  }
+  const out = {
+    v: 1,
+    source,
+    default_provider: full.default_provider,
+  };
+  if (Object.keys(compactProviders).length > 0) out.providers = compactProviders;
+  if (Object.keys(full.custom_providers || {}).length > 0) out.custom_providers = full.custom_providers;
+  if (full.exa_api_key) out.exa_api_key = full.exa_api_key;
+  return out;
+}
+
+export async function encryptCompactQrBundle(rawConfig, pin, source = 'web') {
+  const validPin = validatePin(pin);
+  const payloadObj = exportCompactQrPayloadFromConfig(rawConfig, source);
+  const rng = globalThis.crypto;
+  const salt = rng.getRandomValues(new Uint8Array(16));
+  const iv = rng.getRandomValues(new Uint8Array(12));
+
+  const key = await deriveAesGcmKey(validPin, salt, ['encrypt']);
+  const compressed = await deflateRaw(textEncoder.encode(JSON.stringify(payloadObj)));
+  const encryptedBuf = await rng.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: SYNC_AAD_Z, tagLength: 128 },
+    key,
+    compressed
+  );
+  const cipherBytes = new Uint8Array(encryptedBuf);
+  return `${SYNC_PREFIX_Z}.${toBase64Url(salt)}.${toBase64Url(iv)}.${toBase64Url(cipherBytes)}`;
+}
+
 export async function decryptBundle(bundleString, pin) {
   const validPin = validatePin(pin);
   if (typeof bundleString !== 'string' || bundleString.length > MAX_BUNDLE_INPUT_BYTES) {
@@ -154,9 +234,10 @@ export async function decryptBundle(bundleString, pin) {
   }
 
   const parts = bundleString.trim().split('.');
-  if (parts.length !== 4 || parts[0] !== SYNC_PREFIX) {
+  if (parts.length !== 4 || (parts[0] !== SYNC_PREFIX && parts[0] !== SYNC_PREFIX_Z)) {
     throw new Error('PIN salah atau format paket Lontar tidak valid.');
   }
+  const isCompressed = parts[0] === SYNC_PREFIX_Z;
 
   let salt;
   let iv;
@@ -175,12 +256,15 @@ export async function decryptBundle(bundleString, pin) {
 
   try {
     const key = await deriveAesGcmKey(validPin, salt, ['decrypt']);
-    const plainBuf = await globalThis.crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv, additionalData: SYNC_AAD, tagLength: 128 },
+    const decryptedBuf = await globalThis.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData: isCompressed ? SYNC_AAD_Z : SYNC_AAD, tagLength: 128 },
       key,
       cipherBytes
     );
-    const payload = JSON.parse(textDecoder.decode(plainBuf));
+    const plainBytes = isCompressed
+      ? await inflateRaw(new Uint8Array(decryptedBuf))
+      : new Uint8Array(decryptedBuf);
+    const payload = JSON.parse(textDecoder.decode(plainBytes));
     if (!payload || payload.v !== 1) {
       throw new Error('Versi paket Lontar tidak didukung.');
     }

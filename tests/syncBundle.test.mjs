@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   decryptBundle,
   encryptBundle,
+  encryptCompactQrBundle,
   exportPayloadFromConfig,
   mergePayloadIntoConfig,
 } from '../src/core/syncBundle.js';
@@ -101,4 +102,33 @@ test('merge unions hidden_models without duplicates', () => {
     { provider_id: 'gemini', model_id: 'gemini-2.0-flash' },
     { provider_id: 'groq', model_id: 'llama-3.1-8b-instant' },
   ]);
+});
+
+test('compact QR bundle lontar1z compresses payload and roundtrips cleanly', async () => {
+  const cfg = {
+    default_provider: 'openrouter',
+    providers: {
+      openrouter: { api_key: 'sk-or-test-12345', model: 'meta/llama-3.3-70b', base_url: null },
+    },
+    custom_providers: {
+      apinex: {
+        name: 'apinex',
+        base_url: 'https://api.example.com/v1',
+        api_key: 'sk-custom-key',
+        model: 'deepseek-v4-flash',
+      },
+    },
+    synced_models: {
+      openrouter: Array.from({ length: 120 }, (_, i) => `vendor/model-long-${i}`),
+    },
+  };
+  const full = await encryptBundle(exportPayloadFromConfig(cfg, 'web'), '2468');
+  const compact = await encryptCompactQrBundle(cfg, '2468', 'web');
+  assert.ok(compact.startsWith('lontar1z.'));
+  assert.ok(compact.length < full.length);
+
+  const decoded = await decryptBundle(compact, '2468');
+  assert.equal(decoded.default_provider, 'openrouter');
+  assert.equal(decoded.providers.openrouter.api_key, 'sk-or-test-12345');
+  assert.equal(decoded.custom_providers.apinex.api_key, 'sk-custom-key');
 });

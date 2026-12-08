@@ -14,6 +14,7 @@ import { LANGUAGES, normalizeLanguageCode, tr } from '../core/i18n';
 import {
   decryptBundle,
   encryptBundle,
+  encryptCompactQrBundle,
   exportPayloadFromConfig,
   mergePayloadIntoConfig,
 } from '../core/syncBundle';
@@ -51,6 +52,7 @@ export default function ConfigModal({
   const [exportPin, setExportPin] = useState('');
   const [exportOutput, setExportOutput] = useState('');
   const [exportQrDataUrl, setExportQrDataUrl] = useState('');
+  const [exportQrError, setExportQrError] = useState('');
   const [importText, setImportText] = useState('');
   const [importPin, setImportPin] = useState('');
   const [replaceAll, setReplaceAll] = useState(false);
@@ -96,33 +98,41 @@ export default function ConfigModal({
   const handleExport = async (downloadFile) => {
     try {
       const latestConfig = normalizedDraftForExport();
-      const payload = exportPayloadFromConfig(latestConfig, 'web');
-      const bundle = await encryptBundle(payload, exportPin);
-      setExportOutput(bundle);
+      const qrBundle = await encryptCompactQrBundle(latestConfig, exportPin, 'web');
+      const fileBundle = downloadFile
+        ? await encryptBundle(exportPayloadFromConfig(latestConfig, 'web'), exportPin)
+        : qrBundle;
+      setExportOutput(qrBundle);
+      setExportQrError('');
       try {
-        const qrUrl = await QRCode.toDataURL(bundle, {
+        const qrUrl = await QRCode.toDataURL(qrBundle, {
           errorCorrectionLevel: 'L',
           margin: 2,
-          width: 224,
-          color: { dark: '#111215', light: '#FAF7F2' },
+          width: 240,
+          color: { dark: '#111215', light: '#FFFFFF' },
         });
         setExportQrDataUrl(qrUrl);
-      } catch {
+      } catch (qrErr) {
         setExportQrDataUrl('');
+        setExportQrError(qrErr?.message || 'Paket terlalu besar untuk QR; gunakan berkas .lontar.');
       }
 
       if (downloadFile) {
-        const blob = new Blob([bundle], { type: 'text/plain;charset=utf-8' });
+        const blob = new Blob([fileBundle], { type: 'text/plain;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
         a.download = 'lontar-keys.lontar';
         a.click();
         URL.revokeObjectURL(url);
-        onNotify('Berkas lontar-keys.lontar diunduh.', 'success');
+        onNotify('Berkas lontar-keys.lontar diunduh dan QR Code siap dipindai.', 'success');
       } else {
-        await navigator.clipboard.writeText(bundle);
-        onNotify('Paket lontar1. disalin ke clipboard.', 'success');
+        try {
+          await navigator.clipboard.writeText(qrBundle);
+        } catch {
+          // Clipboard may be blocked on non-focused tabs; QR & textarea remain visible.
+        }
+        onNotify('QR Code & paket lontar1z. berhasil dibuat.', 'success');
       }
     } catch (err) {
       onNotify(err.message, 'error');
@@ -299,10 +309,9 @@ export default function ConfigModal({
               }}
             >
               <div className="sync-card">
-                <h3>Ekspor ke CLI atau Android</h3>
+                <h3>Ekspor Paket &amp; QR Code ke CLI atau Android</h3>
                 <p className="field-help">
-                  Kunci seluruh API dan endpoint dienkripsi PBKDF2 + AES-256-GCM memakai PIN agar
-                  hanya bisa dibuka di Lontar CLI, Web, atau Android.
+                  Isi PIN lalu klik <strong>Buat QR &amp; Salin</strong> untuk menampilkan QR Code ringkas (<code>lontar1z.</code>) yang langsung bisa dipindai kamera Lontar Android, atau unduh sebagai berkas <code>.lontar</code>.
                 </p>
                 <div className="form-row">
                   <div className="form-group flex-1">
@@ -324,7 +333,7 @@ export default function ConfigModal({
                       className="btn btn-primary"
                       onClick={() => handleExport(false)}
                     >
-                      Buat &amp; Salin Teks
+                      Buat QR &amp; Salin
                     </button>
                     <button
                       type="button"
@@ -338,7 +347,25 @@ export default function ConfigModal({
                 </div>
                 {exportOutput && (
                   <div id="export-result-wrap" className="form-group">
-                    <label htmlFor="sync-export-output">Hasil Paket Terenkripsi</label>
+                    {exportQrDataUrl ? (
+                      <div className="sync-qr-box">
+                        <img
+                          src={exportQrDataUrl}
+                          alt="QR Code paket lontar1z."
+                          width="240"
+                          height="240"
+                          className="sync-qr-img"
+                        />
+                        <p className="field-help">
+                          Pindai QR ini dari kamera Lontar Android (Pindai QR) lalu masukkan PIN yang sama.
+                        </p>
+                      </div>
+                    ) : exportQrError ? (
+                      <p className="field-help" style={{ color: 'var(--danger)' }}>
+                        {exportQrError}
+                      </p>
+                    ) : null}
+                    <label htmlFor="sync-export-output">String Paket Terenkripsi</label>
                     <textarea
                       id="sync-export-output"
                       className="form-control mono-sm"
@@ -346,20 +373,6 @@ export default function ConfigModal({
                       readOnly
                       value={exportOutput}
                     />
-                    {exportQrDataUrl && (
-                      <div className="sync-qr-box">
-                        <img
-                          src={exportQrDataUrl}
-                          alt="QR Code paket lontar1."
-                          width="224"
-                          height="224"
-                          className="sync-qr-img"
-                        />
-                        <p className="field-help">
-                          Pindai QR ini dari kamera Lontar Android (Impor lontar1. → Scan QR) lalu masukkan PIN yang sama.
-                        </p>
-                      </div>
-                    )}
                   </div>
                 )}
               </div>
